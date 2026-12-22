@@ -55,3 +55,40 @@ test("separate reading dates, settled and pending amounts and blended price", ()
   assert.match(main,/预计未出账 ¥ 33\.60/);
   assert.match(card._renderOrdersPanel(),/5\.42 元\/m³/);
 });
+
+test("hide zero amounts without hiding unavailable or outstanding amounts", () => {
+  const card = new (customElements.get("jinan-water-card"))();
+  card.setConfig({gs: "123"});
+  const states = {};
+  card._hass = {states};
+  for (const key of ["balance", "pending_fee", "penalty_fee"]) {
+    states["sensor.jinan_water_"+key+"_123"] = {state: "0.00"};
+  }
+  assert.doesNotMatch(card._renderMain(), /class="metrics"/);
+  states["sensor.jinan_water_pending_fee_123"].state = "8.4";
+  assert.match(card._renderMain(), /待交水费[\s\S]*8\.40/);
+  assert.doesNotMatch(card._renderMain(), /预存金额|违约金/);
+  states["sensor.jinan_water_balance_123"].state = "unavailable";
+  assert.match(card._renderMain(), /预存金额[\s\S]*--/);
+});
+
+test("month plot limits 380 daily readings, preserves gaps and supports paging", () => {
+  const card = new (customElements.get("jinan-water-card"))();
+  card.setConfig({gs: "123"});
+  const graph = Array.from({length: 380}, (_, i) => ({
+    date: new Date(Date.UTC(2025, 11, 7+i)).toISOString().slice(0, 10),
+    value: i % 2, cost: (i % 2)*4.2, ZhiDu: 209,
+  }));
+  card._hass = {states: {"sensor.jinan_water_usage_detail_123": {attributes:{graph}}}};
+  card._cal = {year: 2026, month: 12};
+  const html = card._renderDayChartPanel();
+  assert.equal(html.match(/data-action="show-day"/g).length, 21);
+  assert.match(html, /已记录 21 天/);
+  assert.match(html, /day-bar zero/);
+  assert.match(html, /表读数 209 m³/);
+  assert.doesNotMatch(html, /<circle|NaN|Infinity/);
+  card._shiftMonth(-10);
+  assert.match(card._renderDayChartPanel(), /已记录 28 天/);
+  card._shiftMonth(11);
+  assert.match(card._renderDayChartPanel(), /本月暂无用水记录/);
+});

@@ -35,7 +35,7 @@
     <jinan-water-card id="c2"></jinan-water-card>
   </div>
   <div class="col" data-view="dayChart">
-    <h3>日用水曲线</h3>
+    <h3>每日用水</h3>
     <jinan-water-card id="c3"></jinan-water-card>
   </div>
   <div class="col" data-view="orders">
@@ -175,19 +175,20 @@ customElements.whenDefined("jinan-water-card").then(() => {
         target.dispatchEvent(new MouseEvent("mousemove", {
           bubbles: true, composed: true, clientX: x, clientY: y,
         }));
-        const container = target.closest(".chart-wrap, .usage-spark");
+        const container = target.closest(".usage-spark");
         const tip = container && container.querySelector(".chart-tooltip");
         return tip ? { hidden: tip.hidden, text: tip.textContent.trim(), left: tip.style.left } : null;
       };
       const spark = root.querySelector('.usage-spark [data-chart="spark"]');
-      const day = root.querySelector('.chart-wrap [data-chart="day"]');
+      const day = root.querySelector('button.day-slot');
       lines.push("spark 存在: " + !!spark + " / day 存在: " + !!day);
       const r1 = fire(spark, 0.6);
       lines.push("--- 本期用水 sparkline hover(60%) ---");
       lines.push(r1 ? `hidden=${r1.hidden} left=${r1.left}\n${r1.text}` : "(未取到 tooltip)");
-      const r2 = fire(day, 0.6);
-      lines.push("--- 日用水曲线 hover(60%) ---");
-      lines.push(r2 ? `hidden=${r2.hidden} left=${r2.left}\n${r2.text}` : "(未取到 tooltip 或该视图无此图)");
+      if (day) {
+        fire(day, 0.5);
+        lines.push(root.querySelector(".day-detail").textContent);
+      }
       const cursor = root.querySelector(".chart-cursor");
       lines.push("cursor opacity: " + (cursor ? cursor.style.opacity : "n/a"));
       // 再派发 mouseleave 到宿主，验证 tooltip 收起
