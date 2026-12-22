@@ -38,9 +38,6 @@ CONF_OPENID = "openid"
 # 微信小程序 UnionID（跨应用唯一标识）
 CONF_UNIONID = "unionid"
 
-# 用户姓名（用于 API Cookie 中的 UserInfo）
-CONF_USER_NAME = "user_name"
-
 # 用户手机号（作为 API 请求参数 PhoneNum）
 CONF_PHONE_NUM = "phone_num"
 

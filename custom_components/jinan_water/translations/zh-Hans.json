@@ -7,8 +7,7 @@
         "data": {
           "openid": "OpenID",
           "unionid": "UnionID",
-          "user_name": "姓名",
-          "phone_num": "手机号"
+          "phone_num": "小程序绑定手机号"
         }
       },
       "select_gs": {
@@ -59,8 +58,7 @@
         "data": {
           "openid": "OpenID",
           "unionid": "UnionID",
-          "user_name": "姓名",
-          "phone_num": "手机号"
+          "phone_num": "小程序绑定手机号"
         }
       },
       "init": {

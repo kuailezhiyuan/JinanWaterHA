@@ -20,7 +20,6 @@ from .const import (
     APPLICATION_ID,
     CONF_OPENID,
     CONF_UNIONID,
-    CONF_USER_NAME,
     API_ENDPOINT_GetDataList,
     API_ENDPOINT_GetYiBiaoInfo,
 )
@@ -105,9 +104,9 @@ class JinanWaterApi:
     协调器持有一个该实例，编排数据流时直接调用对应方法。
     """
 
-    def __init__(self, hass, entry):
+    def __init__(self, hass, data):
         self.hass = hass
-        self.entry = entry
+        self.data = data
         # 接口调用失败记录（供「集成状态」诊断实体读取）。每次协调器更新前会被清空。
         self.failures = []
 
@@ -128,18 +127,11 @@ class JinanWaterApi:
 
     def _get_auth_headers(self):
         """构造通用的 API 认证请求头。"""
-        data = self.entry.data
-        openid = data[CONF_OPENID]
-        unionid = data[CONF_UNIONID]
-        user_name = data[CONF_USER_NAME]
-
-        user_info = {"UserName": user_name, "ApplicationId": APPLICATION_ID}
-        cookie_value = f"UserInfo={urllib.parse.quote(json.dumps(user_info))}"
-        # 经测试这样传参也是可以的，cookie_value="UserInfo={}"
+        user_info = {"ApplicationId": APPLICATION_ID}
         return {
-            "openid": openid,
-            "unionid": unionid,
-            "cookie": cookie_value,
+            "openid": self.data[CONF_OPENID],
+            "unionid": self.data[CONF_UNIONID],
+            "cookie": f"UserInfo={urllib.parse.quote(json.dumps(user_info))}",
             "Content-Type": "application/json",
         }
 
@@ -155,16 +147,16 @@ class JinanWaterApi:
                 raise UpdateFailed("水务接口返回失败状态")
             return result
 
-    async def fetch_account_list(self, phone_num):
-        """获取账户级数据（用户绑定的所有户号信息）。
-
-        失败不再整体抛出 UpdateFailed（否则所有实体会变 unavailable）；改为记录失败、
-        返回空列表，由「集成状态」实体汇总展示。
-        """
+    async def get_bound_accounts(self, phone_num):
+        """配置时将请求错误交给表单处理。"""
         url = f"{API_BASE_URL}{API_ENDPOINT}?PhoneNum={phone_num}"
+        result = await self._call_api(url)
+        return result.get("data") or []
+
+    async def fetch_account_list(self, phone_num):
+        """同步时记录账户查询失败，继续查询各户号的水量和账单。"""
         try:
-            result = await self._call_api(url)
-            return result.get("data") or []
+            return await self.get_bound_accounts(phone_num)
         except Exception as error:
             self._record_failure("account_list", None, error)
             return []

@@ -110,7 +110,7 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
             update_method=self.async_update_data,
         )
         self.entry = entry
-        self.api = JinanWaterApi(hass, entry)
+        self.api = JinanWaterApi(hass, entry.data)
         self.history = DailyHistoryStore(hass)
         self._synced = {}
         # 最近一次成功同步的时间（UTC，带时区），供「上次同步时间」传感器读取。

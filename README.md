@@ -80,10 +80,9 @@ Home Assistant 的 `config/custom_components/`，保留其中的 `www` 目录，
 1. 打开 **设置** → **设备与服务** → **添加集成**。
 2. 搜索 **济南水务**（或 **JinanWater**）并选择。
 3. 输入以下信息（见下方「信息获取方式」）。
-   - openid
-   - unionid
-   - 微信实名姓名
-   - 微信实名手机号
+   - OpenID
+   - UnionID
+   - 济南水务微信小程序绑定的手机号（无需填写姓名）
 4. 勾选要添加的一个或多个 **户号**，依次选择水价方案并保存。
 
 ### 信息获取方式
@@ -95,7 +94,7 @@ Home Assistant 的 `config/custom_components/`，保留其中的 `www` 目录，
 3. 打开微信小程序，进入济南水务，用微信账号进行登录
 4. 在抓包工具中搜索`https://yx.jinanwater.cn/shoufeizjj3/api/WxProgramApi/GetBangDingList`
 5. 双击抓包结果，在右侧找到`请求头`
-6. 请求头中就存在`openid`和`unionid`
+6. 从请求头读取 `openid` 和 `unionid`，从同一请求的网址参数 `PhoneNum` 确认绑定手机号。无需复制 Cookie。
 
 ![抓包截图](Reqable.png)
 

@@ -25,28 +25,22 @@ Options Flow（选项流）是配置完成后的"修改设置"功能。
 """
 
 from datetime import datetime
-import json
 import logging
 import math
 import traceback
-import urllib.parse
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .api import JinanWaterApi
 from .const import (
-    API_BASE_URL,
-    API_ENDPOINT,
-    APPLICATION_ID,
     CONF_OPENID,
     CONF_PHONE_NUM,
     CONF_SELECTED_GS,
     CONF_UNIONID,
-    CONF_USER_NAME,
     DOMAIN,
     NAME,
 )
@@ -154,7 +148,6 @@ class JinanWaterConfigFlow(TariffFlow, config_entries.ConfigFlow, domain=DOMAIN)
         # 例如：async_step_user 收集的信息需要传给 async_step_select_gs 使用
         self._openid = None
         self._unionid = None
-        self._user_name = None
         self._phone_num = None
         # 从 API 获取的户号绑定列表，用于在 select_gs 步骤中生成复选框
         self._bangding_list = []
@@ -179,13 +172,13 @@ class JinanWaterConfigFlow(TariffFlow, config_entries.ConfigFlow, domain=DOMAIN)
             # 用户已提交表单，保存输入的数据
             self._openid = user_input[CONF_OPENID]
             self._unionid = user_input[CONF_UNIONID]
-            self._user_name = user_input[CONF_USER_NAME]
             self._phone_num = user_input[CONF_PHONE_NUM]
 
             # 调用 API 获取绑定的户号列表
             # 这一步会验证用户输入的认证信息是否有效
             try:
-                self._bangding_list = await self._fetch_bangding_list()
+                api = JinanWaterApi(self.hass, user_input)
+                self._bangding_list = await api.get_bound_accounts(self._phone_num)
             except Exception as error:
                 _LOGGER.error(
                     "获取水务户号失败 (%s)\n%s",
@@ -209,7 +202,6 @@ class JinanWaterConfigFlow(TariffFlow, config_entries.ConfigFlow, domain=DOMAIN)
             {
                 vol.Required(CONF_OPENID): str,
                 vol.Required(CONF_UNIONID): str,
-                vol.Required(CONF_USER_NAME): str,
                 vol.Required(CONF_PHONE_NUM): str,
             }
         )
@@ -248,7 +240,6 @@ class JinanWaterConfigFlow(TariffFlow, config_entries.ConfigFlow, domain=DOMAIN)
                 data = {
                     CONF_OPENID: self._openid,
                     CONF_UNIONID: self._unionid,
-                    CONF_USER_NAME: self._user_name,
                     CONF_PHONE_NUM: self._phone_num,
                     CONF_SELECTED_GS: selected_gs,
                 }
@@ -281,57 +272,6 @@ class JinanWaterConfigFlow(TariffFlow, config_entries.ConfigFlow, domain=DOMAIN)
         return self.async_create_entry(
             title=f"{NAME} ({self._phone_num})", data=self._pending
         )
-
-    async def _fetch_bangding_list(self):
-        """
-        调用济南水务 API 获取绑定的户号列表。
-
-        此方法在配置流第一步中调用，用于：
-          1. 验证用户输入的认证信息是否有效
-          2. 获取用户绑定的所有户号，供第二步选择
-
-        === 与 Coordinator 中的 API 调用的区别 ===
-
-        配置流中的 API 调用和 Coordinator 中的调用逻辑相同，
-        但区别在于：
-          - 配置流中：如果失败则显示错误，不创建配置条目
-          - Coordinator 中：如果失败则抛出 UpdateFailed，HA 会标记实体不可用并重试
-
-        :return: 户号数据列表
-        :raises Exception: 当 API 调用失败时抛出
-        """
-        session = async_get_clientsession(self.hass)
-        url = f"{API_BASE_URL}{API_ENDPOINT}?PhoneNum={self._phone_num}"
-
-        # 构造 Cookie 中的 UserInfo（与 Coordinator 中相同）
-        user_info = {"UserName": self._user_name, "ApplicationId": APPLICATION_ID}
-        cookie_value = f"UserInfo={urllib.parse.quote(json.dumps(user_info))}"
-
-        headers = {
-            "openid": self._openid,
-            "unionid": self._unionid,
-            "cookie": cookie_value,
-            "Content-Type": "application/json",
-        }
-
-        async with session.post(url, headers=headers, data="{}") as response:
-            if response.status != 200:
-                raise Exception(f"API 请求失败，状态码: {response.status}")
-
-            result = await response.json()
-
-            # 检查 data 字段是否存在且不为 null
-            data = result.get("data")
-            if data is None:
-                # 兼容大小写 State / state
-                state = result.get("state") or result.get("State")
-                if not state:
-                    raise Exception(
-                        f"API 请求失败: {result.get('messageText', result.get('Message', '未知错误'))}"
-                    )
-                return []
-
-            return data
 
     @staticmethod
     @callback
@@ -404,50 +344,15 @@ class JinanWaterOptionsFlow(TariffFlow, config_entries.OptionsFlow):
             self._temp_data = {
                 CONF_OPENID: user_input[CONF_OPENID],
                 CONF_UNIONID: user_input[CONF_UNIONID],
-                CONF_USER_NAME: user_input[CONF_USER_NAME],
                 CONF_PHONE_NUM: user_input[CONF_PHONE_NUM],
             }
 
             # 重新调用 API 获取户号列表
             try:
-                session = async_get_clientsession(self.hass)
-                url = f"{API_BASE_URL}{API_ENDPOINT}?PhoneNum={self._temp_data[CONF_PHONE_NUM]}"
-
-                user_info = {
-                    "UserName": self._temp_data[CONF_USER_NAME],
-                    "ApplicationId": APPLICATION_ID,
-                }
-                cookie_value = f"UserInfo={urllib.parse.quote(json.dumps(user_info))}"
-
-                headers = {
-                    "openid": self._temp_data[CONF_OPENID],
-                    "unionid": self._temp_data[CONF_UNIONID],
-                    "cookie": cookie_value,
-                    "Content-Type": "application/json",
-                }
-
-                # yue            balance             余额
-                # dj             price               水价、单价
-                # mp             address             用水地址 门牌
-                # hm             username            户名
-                # qfje           pending_fee         欠费金额
-                # wyj            penalty_fee         违约金
-                # keHuDaiBiao    customer_rep        客户代表
-                # keHuDaiBiaoDH  customer_rep_phone  客户代表电话
-                async with session.post(url, headers=headers, data="{}") as response:
-                    if response.status != 200:
-                        raise Exception(f"API 请求失败，状态码: {response.status}")
-                    result = await response.json()
-                    data = result.get("data")
-                    if data is None:
-                        state = result.get("state") or result.get("State")
-                        if not state:
-                            raise Exception(
-                                f"API 请求失败: {result.get('messageText', result.get('Message', '未知错误'))}"
-                            )
-                        self._bangding_list = []
-                    else:
-                        self._bangding_list = data
+                api = JinanWaterApi(self.hass, self._temp_data)
+                self._bangding_list = await api.get_bound_accounts(
+                    self._temp_data[CONF_PHONE_NUM]
+                )
             except Exception as error:
                 _LOGGER.error(
                     "获取水务户号失败 (%s)\n%s",
@@ -470,9 +375,6 @@ class JinanWaterOptionsFlow(TariffFlow, config_entries.OptionsFlow):
                 ): str,
                 vol.Required(
                     CONF_UNIONID, default=current_data.get(CONF_UNIONID, "")
-                ): str,
-                vol.Required(
-                    CONF_USER_NAME, default=current_data.get(CONF_USER_NAME, "")
                 ): str,
                 vol.Required(
                     CONF_PHONE_NUM, default=current_data.get(CONF_PHONE_NUM, "")
