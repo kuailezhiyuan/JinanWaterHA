@@ -11,71 +11,19 @@
  * type: custom:jinan-water-card
  * gs: "100001"          # 户号；不填则自动探测第一个 jinan_water 设备
  * title: 济南水务
- * default_panel: ""      # 默认展开："" | "calendar" | "dayChart" | "orders"
+ * default_panel: ""      # 默认展开："" | "calendar" | "orders"
  * ```
  */
 
-const CARD_VERSION = "1.5.0";
+const CARD_VERSION = "1.6.0";
 const DOMAIN = "jinan_water";
 
 const ENTITY_KEYS = [
-  "balance", "pending_fee", "penalty_fee", "tariff", "usage", "current_fee",
-  "yearly_usage", "usage_detail", "order_detail", "refresh_time",
-  "latest_meter_date", "order_meter_date",
+  "balance", "pending_fee", "penalty_fee", "tariff", "usage_detail",
+  "order_detail", "refresh_time", "latest_meter_date",
 ];
+const TIERS = ["第一档", "第二档", "第三档"];
 
-// 配色（用水=蓝，费用=紫，与原国家电网卡片保持同一视觉语言）
-const COLOR_USAGE = "#2f9be0";
-const COLOR_COST = "#9575cd";
-const COLOR_AVG = "#9e9e9e";
-const COLOR_WARN = "#f59e0b";
-const COLOR_OK = "#22c55e";
-
-/* ============================================================================
- * 图标（内联 SVG path，避免依赖 ha-icon，预览页也能正常显示）
- * ========================================================================== */
-const ICON_PATHS = {
-  water: "M12,20A6,6 0 0,1 6,14C6,10 12,3.25 12,3.25C12,3.25 18,10 18,14A6,6 0 0,1 12,20Z",
-  wallet:
-    "M21,18V19A2,2 0 0,1 19,21H5C3.89,21 3,20.1 3,19V5A2,2 0 0,1 5,3H19A2,2 0 0,1 21,5V6H12C10.89,6 10,6.9 10,8V16A2,2 0 0,0 12,18M12,16H22V8H12M16,13.5A1.5,1.5 0 0,1 14.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,12A1.5,1.5 0 0,1 16,13.5Z",
-  alert:
-    "M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z",
-  gavel: "M1,21H23L12,2L1,21M13,18H11V16H13V18M13,14H11V9H13V14Z",
-  calendar:
-    "M7,10H12V15H7M19,19H5V8H19M19,3H18V1H16V3H8V1H6V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3Z",
-  chart:
-    "M16,11.78L20.24,4.45L21.97,5.45L16.74,14.5L10.23,10.75L5.46,19H22V21H2V3H4V17.54L9.5,8L16,11.78Z",
-  list: "M7,5H21V7H7V5M7,13V11H21V13H7M4,4.5A1.5,1.5 0 0,1 5.5,6A1.5,1.5 0 0,1 4,7.5A1.5,1.5 0 0,1 2.5,6A1.5,1.5 0 0,1 4,4.5M4,10.5A1.5,1.5 0 0,1 5.5,12A1.5,1.5 0 0,1 4,13.5A1.5,1.5 0 0,1 2.5,12A1.5,1.5 0 0,1 4,10.5M7,19V17H21V19H7M4,16.5A1.5,1.5 0 0,1 5.5,18A1.5,1.5 0 0,1 4,19.5A1.5,1.5 0 0,1 2.5,18A1.5,1.5 0 0,1 4,16.5Z",
-  bolt: "M11,15H6L13,1V9H18L11,23V15Z",
-  chevronDown: "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
-  chevronUp: "M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z",
-  arrowLeft: "M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z",
-  arrowRight: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
-};
-
-/** 生成内联 SVG 图标（默认 16px，跟随文字颜色）。 */
-function icon(name, size = 16) {
-  const path = ICON_PATHS[name] || ICON_PATHS.water;
-  return `<svg class="ico" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`;
-}
-
-/** 阶梯图标（手绘柱状，避免依赖不确定的 mdi 名称）。 */
-function ladderIcon(size = 14) {
-  const bars = [
-    [1, 13, 3, 8],
-    [6, 9, 3, 12],
-    [11, 5, 3, 16],
-    [16, 1, 3, 20],
-  ];
-  const rects = bars
-    .map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1"/>`)
-    .join("");
-  return `<svg class="ico" viewBox="0 0 20 22" width="${size}" height="${size}" aria-hidden="true"><g fill="currentColor">${rects}</g></svg>`;
-}
-
-/* ============================================================================
- * 通用工具
- * ========================================================================== */
 function num(value, fallback = null) {
   if (value === null || value === undefined || value === "" || value === "unknown" || value === "unavailable") {
     return fallback;
@@ -127,14 +75,6 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function linePath(points) {
-  return points.map(({x, y}, i) => `${i ? "L" : "M"} ${x} ${y}`).join(" ");
-}
-
 function jinanMonth() {
   const [year, month] = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" }).split("-").map(Number);
   return { year, month };
@@ -155,8 +95,6 @@ class JinanWaterCard extends HTMLElement {
     this._signature = null;
     this._cal = jinanMonth();
     this._onClick = this._onClick.bind(this);
-    this._onMouseMove = this._onMouseMove.bind(this);
-    this._onMouseLeave = this._onMouseLeave.bind(this);
   }
 
   /* ---------------------------- HA 卡片接口 ---------------------------- */
@@ -202,28 +140,19 @@ class JinanWaterCard extends HTMLElement {
   }
 
   getCardSize() {
-    let size = 8;
+    let size = 11;
     if (this._panel === "calendar") size += 7;
-    if (this._panel === "dayChart") size += 5;
     if (this._panel === "orders") size += 3 + this._expanded.size * 4;
     return size;
   }
 
   connectedCallback() {
     this.shadowRoot.addEventListener("click", this._onClick);
-    // mousemove 需冒泡，挂在 shadowRoot 上即可（事件跨 shadow 边界会重定向）。
-    this.shadowRoot.addEventListener("mousemove", this._onMouseMove);
-    this.shadowRoot.addEventListener("focusin", this._onMouseMove);
-    // mouseleave 不冒泡：挂在宿主元素上，指针离开整张卡片时收起 tooltip。
-    this.addEventListener("mouseleave", this._onMouseLeave);
     if (this._config && this._hass) this._render();
   }
 
   disconnectedCallback() {
     this.shadowRoot.removeEventListener("click", this._onClick);
-    this.shadowRoot.removeEventListener("mousemove", this._onMouseMove);
-    this.shadowRoot.removeEventListener("focusin", this._onMouseMove);
-    this.removeEventListener("mouseleave", this._onMouseLeave);
   }
 
   /* ------------------------------ 数据读取 ------------------------------ */
@@ -270,7 +199,6 @@ class JinanWaterCard extends HTMLElement {
         cost: num(record.cost, null),
         estimated: record.estimated === true,
         reading: num(record.ZhiDu, null),
-        average: num(record.value3, null),
       });
     }
     rows.sort((a, b) => a.date.localeCompare(b.date));
@@ -354,14 +282,8 @@ class JinanWaterCard extends HTMLElement {
         break;
       }
       case "show-day":
-        this._showDay(target);
+        this.shadowRoot.querySelector(".reading").textContent = target.dataset.reading;
         return;
-      case "spark-click": {
-        // 点击 spark：显示与 hover 一致的 tooltip（不再跳转「每日用水」面板）。
-        const chart = target.querySelector("[data-chart]");
-        if (chart) this._showTooltipForChart(chart, event.clientX);
-        return;
-      }
       default:
         return;
     }
@@ -373,85 +295,6 @@ class JinanWaterCard extends HTMLElement {
     const total = this._cal.year * 12 + (this._cal.month - 1) + delta;
     this._cal = { year: Math.floor(total / 12), month: (total % 12) + 1 };
   }
-
-  /** 在图表上根据 clientX 定位最近的数据点并展示 tooltip（hover 与点击共用）。 */
-  _showTooltipForChart(chart, clientX) {
-    const points = JSON.parse(chart.dataset.points || "[]");
-    if (!points.length) return;
-    const rect = chart.getBoundingClientRect();
-    if (!rect.width) return;
-    const container = chart.closest(".usage-spark");
-    const tooltip = container ? container.querySelector(".chart-tooltip") : null;
-    if (!tooltip) return;
-
-    const viewWidth = Number(chart.dataset.viewWidth) || 640;
-    const viewX = ((clientX - rect.left) / rect.width) * viewWidth;
-    const plotLeft = Number(chart.dataset.plotLeft) || 0;
-    const plotWidth = Number(chart.dataset.plotWidth) || 1;
-    const step = points.length > 1 ? plotWidth / (points.length - 1) : 0;
-    const index = clamp(Math.round(step ? (viewX - plotLeft) / step : 0), 0, points.length - 1);
-    const point = points[index];
-    if (!point) return;
-
-    const rows = [
-      `<div class="tt-row"><span class="tt-dot" style="background:${COLOR_USAGE}"></span>用水量${point.estimated ? "（估算）" : ""} <b>${volume(point.usage)} m³</b></div>`,
-      point.reading === undefined || point.reading === null
-        ? ""
-        : `<div class="tt-row"><span class="tt-dot" style="background:#8a8a8e"></span>止度 <b>${volume(point.reading)} m³</b></div>`,
-      point.cost == null
-        ? ""
-        : `<div class="tt-row"><span class="tt-dot" style="background:${COLOR_COST}"></span>费用 <b>¥${money(point.cost)}</b></div>`,
-      point.average === undefined || point.average === null
-        ? ""
-        : `<div class="tt-row"><span class="tt-dot" style="background:${COLOR_AVG}"></span>日均 <b>${volume(point.average)} m³</b></div>`,
-    ]
-      .filter(Boolean)
-      .join("");
-
-    tooltip.innerHTML = `<div class="tt-date">读表日期 ${escapeHtml(point.date || "--")}</div>${rows}`;
-    tooltip.hidden = false;
-    const offsetX = (point.x / viewWidth) * rect.width;
-    tooltip.style.left = `${clamp(
-      offsetX - tooltip.offsetWidth / 2,
-      0,
-      Math.max(rect.width - tooltip.offsetWidth, 0),
-    )}px`;
-    tooltip.style.top = "4px";
-
-    const cursor = container.querySelector(".chart-cursor");
-    if (cursor) {
-      cursor.setAttribute("x1", point.x);
-      cursor.setAttribute("x2", point.x);
-      cursor.style.opacity = "1";
-    }
-  }
-
-  _onMouseMove(event) {
-    const day = event.target.closest?.('[data-action="show-day"]');
-    if (day) {
-      this._onMouseLeave();
-      if (!day.classList.contains("selected")) this._showDay(day);
-      return;
-    }
-    // 注意：图表本体是 <svg>（SVGElement），不是 HTMLElement，故用 dataset 鸭子判断，
-    // 不能用 `instanceof HTMLElement`（那样永远匹配不到，hover 会完全失效）。
-    const chart = event
-      .composedPath()
-      .find((node) => node && node.dataset && node.dataset.chart);
-    if (!chart) return this._onMouseLeave();
-    this._showTooltipForChart(chart, event.clientX);
-  }
-
-  _onMouseLeave() {
-    this.shadowRoot.querySelectorAll(".chart-tooltip").forEach((element) => {
-      element.hidden = true;
-    });
-    this.shadowRoot.querySelectorAll(".chart-cursor").forEach((element) => {
-      element.style.opacity = "0";
-    });
-  }
-
-  /* ------------------------------- 渲染 ------------------------------- */
 
   _render() {
     const root = this.shadowRoot;
@@ -468,274 +311,122 @@ class JinanWaterCard extends HTMLElement {
       return;
     }
 
-    root.innerHTML = `<style>${STYLES}</style>${this._renderMain()}${this._renderPanel()}`;
+    root.innerHTML = `<style>${STYLES}</style>${this._renderMain()}`;
   }
 
-  /* ---- 主视图（顶部指标 + 本期用水 + 账单小卡 + 阶梯 + 按钮） ---- */
   _renderMain() {
-    const balance = this._num("balance");
-    const pending = this._num("pending_fee");
-    const penalty = this._num("penalty_fee");
-    const title = this._config.title || "济南水务";
-
-    const refreshEntity = this._entity("refresh_time");
-    const syncTime = formatDateTime(refreshEntity?.state);
-    const dataDate = normalizeDate(this._entity("latest_meter_date")?.state) || "--";
-    const billDate = normalizeDate(this._entity("order_meter_date")?.state) || "--";
-
-    const usage = this._num("usage");
-    const currentFee = this._num("current_fee");
-    const daily = this._daily();
-    const recent = daily.slice(-30);
-
-    const orders = this._orders();
-    const previousOrder = orders[1] || null;
-    const current = orders[0];
-    const tariff = this._entity("tariff")?.attributes;
-    const start = tariff?.unbilled_start;
-    const next = tariff?.next_month;
-    const yearlyUsage = this._num("yearly_usage");
-
-    let delta = "";
-    if (previousOrder && previousOrder.used > 0 && usage !== null) {
-      const rate = ((usage - previousOrder.used) / previousOrder.used) * 100;
-      const up = rate >= 0;
-      delta = `<div class="delta" style="color:${up ? "#e05a5a" : COLOR_OK}">
-        对比上期账单 ${up ? "↑" : "↓"}${Math.abs(rate).toFixed(0)}%
-        <div class="delta-tip">
-          <div class="delta-tip-title">上期账单 ${escapeHtml(previousOrder.billMonth || "--")}</div>
-          <div>抄表日期：${escapeHtml(previousOrder.readDate || "--")}</div>
-          <div>用水量：${volume(previousOrder.used)} m³</div>
-          <div>费　用：¥ ${money(previousOrder.amount)}</div>
-        </div>
-      </div>`;
-    }
-
-    return `
-      <ha-card class="main-card">
-        <div class="card-title-row">
-          <span class="card-title">${icon("water", 15)}${escapeHtml(title)}</span>
-          <span class="card-meta">
-            ${syncTime ? `同步 ${escapeHtml(syncTime)}` : ""}
-            ${dataDate !== "--" ? `<br/>数据日期 ${escapeHtml(dataDate)}` : ""}
-          </span>
-        </div>
-
-        ${[balance, pending, penalty].every(value => value === 0) ? "" : `
-          <div class="metrics">
-            ${balance === 0 ? "" : this._renderMetric("预存金额", balance, "wallet", "¥", false)}
-            ${pending === 0 ? "" : this._renderMetric("待交水费", pending, "alert", "¥", pending > 0)}
-            ${penalty === 0 ? "" : this._renderMetric("违约金", penalty, "gavel", "¥", penalty > 0)}
-          </div>`}
-
-        <div class="usage-card">
-          <div class="section-head">${icon("water", 14)} 本期未出账
-            <span class="section-sub">${start ? escapeHtml(start) + " 起" : ""}</span>
-          </div>
-          <div class="bill-summary">
-            <strong>${volume(tariff?.unbilled_usage, 3)} m³</strong>
-            <span>预计水费 ¥ ${money(tariff?.unbilled)}</span>
-          </div>
-          ${next || tariff?.complete === false ? `<div class="period-note">${next ? "预计 " + escapeHtml(next) + " 出账" : ""}${tariff?.complete === false ? " 日记录不全" : ""}</div>` : ""}
-        </div>
-        <div class="usage-card">
-          <div class="section-head">最近账单 ${current ? escapeHtml(current.billMonth) : ""}
-            <span class="section-sub">抄表日期 ${escapeHtml(billDate)}</span>
-          </div>
-          <div class="usage-body">
-            <div class="usage-left">
-              <div class="usage-value">${usage === null ? "--" : volume(usage)}<small> m³</small></div>
-              <div class="usage-cost">¥ ${money(currentFee)}</div>
-              ${current ? `<div class="period-note">${current.unpaid ? "未缴费" : "已缴费"}</div>` : ""}
-              ${delta}
-            </div>
-            <div class="usage-spark" data-action="spark-click" title="点击查看该日用水详情">
-              <div class="period-note">近 30 日用水</div>
-              ${this._renderSparkline(recent)}
-            </div>
-          </div>
-        </div>
-
-        ${this._renderLadder(yearlyUsage)}
-
-        <div class="actions">
-          ${this._renderAction("calendar", "calendar", "水费日历")}
-          ${this._renderAction("dayChart", "chart", "每日用水")}
-          ${this._renderAction("orders", "list", "历史账单")}
-        </div>
-      </ha-card>`;
-  }
-
-  _renderMetric(label, value, iconName, prefix, warn) {
-    const text = value === null ? "--" : money(value);
-    return `
-      <div class="metric${warn ? " warn" : ""}">
-        <div class="metric-label">${icon(iconName, 13)}${escapeHtml(label)}</div>
-        <div class="metric-value"><span class="cur">${prefix}</span>${text}</div>
-      </div>`;
-  }
-
-  _renderAction(panel, iconName, label) {
-    const active = this._panel === panel ? " active" : "";
-    return `<div class="action${active}" data-action="toggle-panel" data-panel="${panel}">
-      ${icon(iconName, 16)}<span>${escapeHtml(label)}</span></div>`;
-  }
-
-  /* ---- 日用水 sparkline（近 30 天：用水量 + 日均 双折线，支持 hover） ---- */
-  _renderSparkline(rows) {
-    if (!rows.length) return `<div class="spark-empty">暂无日用水数据</div>`;
-    const width = 300;
-    const height = 90;
-    const pad = 8;
-    // 用水量与日均同为体积量纲，共用同一纵轴比例
-    const maxValue = Math.max(
-      ...rows.map((row) => Math.max(row.usage, row.average === null ? 0 : row.average)),
-      0.1,
-    );
-    const step = rows.length > 1 ? (width - pad * 2) / (rows.length - 1) : 0;
-    const xOf = (index) => pad + index * step;
-    const yOf = (value) => height - pad - (value / maxValue) * (height - pad * 2);
-
-    const usagePoints = rows.map((row, index) => ({ x: xOf(index), y: yOf(row.usage) }));
-    const avgPoints = rows.map((row, index) => ({
-      x: xOf(index),
-      y: yOf(row.average === null ? row.usage : row.average),
-    }));
-    const last = usagePoints[usagePoints.length - 1];
-
-    const chartData = JSON.stringify(
-      rows.map((row, index) => ({
-        x: xOf(index),
-        date: row.date,
-        usage: row.usage,
-        estimated: row.estimated,
-        average: row.average,
-      })),
-    );
-
-    return `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" preserveAspectRatio="none"
-           data-chart="spark" data-points='${chartData.replace(/'/g, "&#39;")}'
-           data-view-width="${width}" data-plot-left="${pad}" data-plot-width="${width - pad * 2}">
-        <defs>
-          <linearGradient id="jw-spark-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${COLOR_USAGE}" stop-opacity="0.28"/>
-            <stop offset="100%" stop-color="${COLOR_USAGE}" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <path d="${linePath(usagePoints)} L ${last.x} ${height - pad} L ${usagePoints[0].x} ${height - pad} Z"
-              fill="url(#jw-spark-fill)" stroke="none"/>
-        <path d="${linePath(avgPoints)}" fill="none" stroke="${COLOR_AVG}" stroke-width="1.4"
-              stroke-dasharray="4 4"/>
-        <path d="${linePath(usagePoints)}" fill="none" stroke="${COLOR_USAGE}" stroke-width="2.4"
-              stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="${last.x}" cy="${last.y}" r="3.2" fill="#fff" stroke="${COLOR_USAGE}" stroke-width="2"/>
-        <line class="chart-cursor" x1="0" y1="${pad}" x2="0" y2="${height - pad}"
-              stroke="${COLOR_AVG}" stroke-width="1" style="opacity:0"/>
-      </svg>
-      <div class="chart-tooltip" hidden></div>
-      <div class="spark-legend">
-        <span><i style="background:${COLOR_USAGE}"></i>用水量</span>
-        <span><i class="dashed" style="background:${COLOR_AVG}"></i>日均</span>
-      </div>`;
-  }
-
-  /* ---- 年用水阶梯（2 行：连续色块进度条 + 区间标签） ---- */
-  _renderLadder(yearlyUsage) {
-    const value = yearlyUsage === null ? 0 : yearlyUsage;
     const tariff = this._entity("tariff");
-    const limits = tariff?.attributes?.limits;
-    const label = escapeHtml(tariff?.state || "请确认水价方案");
-    const year = tariff?.attributes?.billing_year;
-    const remaining = tariff?.attributes?.remaining;
-    const summary = `
-      <div class="section-head">${ladderIcon(13)} ${label}
-        <span class="ladder-value">${year ? escapeHtml(year) + " 年账单" : ""}</span>
-      </div>
-      <div class="bill-summary">
-        <strong>已出账 ${volume(yearlyUsage, 3)} m³</strong>
-        <span>¥ ${money(tariff?.attributes?.billed_cost)}</span>
-      </div>
-      ${remaining != null ? `<div class="period-note">本档剩余 ${volume(remaining, 3)} m³</div>` : ""}`;
-    if (!limits?.length) return summary;
-    const tiers = [0, ...limits].map((from, i) => ({
-      from, to: limits[i] ?? null, name: `第${i + 1}档 · ${money(tariff.attributes.prices[i])} 元`,
-    }));
+    const t = tariff?.attributes || {};
+    const sync = formatDateTime(this._entity("refresh_time")?.state);
+    const start = normalizeDate(t.unbilled_start);
+    const end = normalizeDate(this._entity("latest_meter_date")?.state);
+    const dates = start && end && end >= start
+      ? start + " – " + (end.slice(0, 4) === start.slice(0, 4) ? end.slice(5) : end)
+      : start ? start + " 起" : "";
+    const next = t.next_month ? "预计 " + escapeHtml(t.next_month) + " 出账" : "";
+    const order = this._orders()[0];
+    const metrics = [["balance", "预存金额"], ["pending_fee", "待交水费"], ["penalty_fee", "违约金"]]
+      .filter(([key]) => this._entity(key) && this._num(key) !== 0)
+      .map(([key, label]) => `<span>${label} ¥${money(this._num(key))}</span>`).join("");
 
-    // 计算每档填充比例与当前所处档位
-    const fills = [];
-    let activeIndex = 0;
-    tiers.forEach((tier, index) => {
-      const from = tier.from ?? 0;
-      const to = tier.to;
-      const span = to === null ? from - tiers[index - 1].from : to - from;
-      let ratio = 0;
-      if (value > from) ratio = clamp((value - from) / span, 0, 1);
-      if (to !== null && value > to) ratio = 1;
-      fills.push(ratio);
-      if (value >= (to ?? Number.POSITIVE_INFINITY)) activeIndex = index + 1;
-    });
-    activeIndex = clamp(activeIndex, 0, tiers.length - 1);
-
-    // 闪电标记所在的整体百分比位置（3 档等宽，% = 档位 + 档内进度）
-    const segmentWidth = 100 / tiers.length;
-    const indicatorLeft = clamp(
-      activeIndex * segmentWidth + fills[activeIndex] * segmentWidth,
-      2,
-      98,
-    );
-
-    // 第 1 行：3 个连续色块，档位名居中，内部按进度加深
-    const tierBlocks = tiers
-      .map(
-        (tier, index) => `
-        <div class="ladder-tier t${index + 1}">
-          <div class="ladder-tier-fill" style="width:${(fills[index] * 100).toFixed(1)}%"></div>
-          <span class="ladder-tier-name">${escapeHtml(tier.name)}</span>
-        </div>`,
-      )
-      .join("");
-
-    // 第 2 行：对应的区间标签
-    const ranges = tiers
-      .map((tier, index) => {
-        const from = tier.from ?? 0;
-        const range = tier.to === null ? `${from}m³以上` : `${from}-${tier.to}m³`;
-        return `<div class="ladder-range t${index + 1}">${range}</div>`;
-      })
-      .join("");
-
-    return `
-      <div class="ladder-block">
-        ${summary}
-        <div class="ladder-band">
-          ${tierBlocks}
-          <div class="ladder-bolt" style="left:${indicatorLeft.toFixed(1)}%" title="本年已出账用水所处位置">
-            ${icon("bolt", 15)}
-          </div>
-        </div>
-        <div class="ladder-ranges">${ranges}</div>
-      </div>`;
+    return `<ha-card>
+      <header class="row">
+        <img part="logo" src="/jinan_water/icon.png" alt="">
+        <b>${escapeHtml(this._config.title || "济南水务")}</b>
+        <small>${sync ? escapeHtml(sync.slice(5)) + " 同步" : ""}</small>
+      </header>
+      <button class="hero" data-action="toggle-panel" data-panel="calendar" aria-expanded="${this._panel === "calendar"}">
+        <svg class="art" viewBox="0 0 160 100" fill="none" stroke="currentColor" aria-hidden="true">
+          <g transform="translate(112 5)" stroke-width="1.25" opacity=".47" stroke-linejoin="round"><path d="M0 0v8m-16 9q8 1 16-10 8 11 16 10l-5 4h-22zM-10 21v8l-10 4 5 3h30l5-3-10-4v-8M-13 36v9l-12 5 5 3h40l5-3-12-5v-9M-18 53v12m36-12v12m-29-12v12m22-12v12m-15-12v12m8-12v12M-22 65h44l5 5h-54zM-10 29h20m-23 16h26m-18-24v8m10-8v8m-12 7v9m14-9v9M-34 70h70M-47 74h67m6 0h20M-16 78h42"/><circle cx="0" cy="3" r="1.5"/></g>
+          <path id="wave" d="M0 92 Q35 71 81 87 T170 72"/>
+          <use href="#wave" y="4"/><use href="#wave" y="8"/><use href="#wave" y="12"/>
+        </svg>
+        <span class="row"><b>本期用水</b><span class="badge">未出账</span><small>${dates}</small></span>
+        <span class="totals">
+          <span>累计用量<strong>${volume(t.unbilled_usage, 3)} <em>m³</em></strong></span>
+          <span>预估水费<strong><em>¥</em> ${money(t.unbilled)}</strong></span>
+        </span>
+        <span class="row"><span>${next}</span><span class="link">每日明细</span></span>
+      </button>
+      ${this._estimate(t)}
+      ${this._panel === "calendar" ? this._renderCalendarPanel() : ""}
+      ${this._renderLadder(t, tariff?.state)}
+      ${metrics ? `<div class="metrics">${metrics}</div>` : ""}
+      <button class="row last" data-action="toggle-panel" data-panel="orders" aria-expanded="${this._panel === "orders"}">
+        <span>${order ? `<b>上期账单 · ${escapeHtml(order.billMonth)}</b>
+          <span class="tag ${order.unpaid ? "unpaid" : "paid"}">${order.unpaid ? "未缴费" : "已缴费"}</span>
+          <small>${volume(order.used, 3)} m³ · ¥${money(order.amount)}</small>` : "暂无账单"}</span>
+        <span class="link">历史账单</span>
+      </button>
+      ${this._panel === "orders" ? this._renderOrdersPanel() : ""}
+    </ha-card>`;
   }
 
-  /* --------------------------- 面板（默认隐藏） --------------------------- */
-  _renderPanel() {
-    if (this._panel === "calendar") return this._renderCalendarPanel();
-    if (this._panel === "dayChart") return this._renderDayChartPanel();
-    if (this._panel === "orders") return this._renderOrdersPanel();
-    return "";
+  _estimate(t) {
+    if (t.complete === false) return '<div class="note">日记录不全，暂无法汇总本期用量和水费</div>';
+    const parts = t.unbilled_parts;
+    if (!parts?.length) return "";
+    const last = parts.at(-1);
+    const split = parts.length > 1;
+    const nextYear = Number(t.next_month?.slice(0, 4)) > t.billing_year;
+    const tier = TIERS[last.tier - 1];
+    let label = tier + "计费";
+    if (!t.limits.length) label = "固定单价";
+    else if (split) label = "预计进入" + tier;
+    else if (nextYear) label = "预计按明年" + tier;
+    else if (Number(t.unbilled_start?.slice(0, 4)) < t.billing_year) label = "本期用量跨年保留";
+    const detail = split
+      ? parts.map(p => TIERS[p.tier - 1] + " " + volume(p.usage, 3) + " m³").join(" ＋ ")
+      : volume(last.usage, 3) + " m³ × " + money(last.price) + " 元";
+    return `<div class="note tier-${last.tier}"><b>${label}</b><span>${detail}</span></div>`;
+  }
+
+  _renderLadder(t, plan) {
+    const title = t.tier ? "阶梯水价" : "账单";
+    if (!t.billing_year) return '<div class="empty">暂无年度账单数据</div>';
+    return `<section class="annual tier-${num(t.tier)}">
+      <div class="row"><b>${escapeHtml(t.billing_year)} 年${title}</b><small>${escapeHtml(plan || "")}</small></div>
+      <div class="totals">
+        <span>已出账用量<strong>${volume(t.annual, 3)} <em>m³</em></strong></span>
+        <span>已出账水费<strong><em>¥</em> ${money(t.billed_cost)}</strong></span>
+      </div>
+      ${t.tier ? this._tiers(t) : t.price != null ? "固定单价 ¥" + money(t.price) + "/m³" : ""}
+    </section>`;
+  }
+
+  _tiers({tier, annual, prices, limits, remaining}) {
+    const bounds = [0, ...limits];
+    const start = bounds[tier - 1];
+    const end = bounds[tier];
+    const used = annual - start;
+    const pct = end ? 100 * used / (end - start) : null;
+    const rates = prices.map((price, i) => {
+      const range = bounds[i + 1] ? bounds[i] + "–" + bounds[i + 1] + " m³" : bounds[i] + " m³ 以上";
+      return `<div class="${i + 1 === tier ? "active" : ""}">${TIERS[i]}
+        <b>¥${money(price)}<small> /m³</small></b><small>${escapeHtml(range)}</small></div>`;
+    });
+    return `
+      <div class="row progress">
+        <b>${TIERS[tier - 1]} · ${end ? "已用 " + Math.floor(pct) + "%" : "无上限"}</b>
+        <b>${end ? "还剩 " + volume(remaining, 3) : "本档已用 " + volume(used, 3)} m³</b>
+      </div>
+      ${end ? `<div class="bar"><div style="width:${pct}%"></div></div>
+        <div class="row bounds"><span>${num(start)} m³</span><span>${num(end)} m³</span></div>`
+        : `<div class="split">${bounds.map((v, i) =>
+          `<span>${TIERS[i]} ${volume((bounds[i + 1] ?? annual) - v, 3)} m³</span>`).join("")}</div>`}
+      <div class="rates">${rates.join("")}</div>`;
   }
 
   _monthNav() {
     const { year, month } = this._cal;
     return `<div class="cal-nav">
-          <span class="nav-btn" data-action="cal-prev-year">${icon("arrowLeft", 14)}</span>
+          <button class="nav-btn" data-action="cal-prev-year">‹</button>
           <span class="cal-title">${year}年</span>
-          <span class="nav-btn" data-action="cal-next-year">${icon("arrowRight", 14)}</span>
-          <span class="nav-btn today-btn" data-action="cal-today">当月</span>
-          <span class="nav-btn" data-action="cal-prev-month">${icon("arrowLeft", 14)}</span>
+          <button class="nav-btn" data-action="cal-next-year">›</button>
+          <button class="nav-btn today-btn" data-action="cal-today">当月</button>
+          <button class="nav-btn" data-action="cal-prev-month">‹</button>
           <span class="cal-title">${month}月</span>
-          <span class="nav-btn" data-action="cal-next-month">${icon("arrowRight", 14)}</span>
+          <button class="nav-btn" data-action="cal-next-month">›</button>
         </div>`;
   }
 
@@ -758,15 +449,15 @@ class JinanWaterCard extends HTMLElement {
       if (row) classes.push("has-data");
       if (iso === todayIso) classes.push("today");
       cells += `
-        <div class="${classes.join(" ")}">
-          <span class="cal-day">${day}${row?.estimated ? " · 估算" : ""}</span>
+        <button class="${classes.join(" ")}" ${row ? `data-action="show-day" data-reading="${iso} · 用量 ${volume(row.usage, 3)} m³ · 表读数 ${volume(row.reading, 3)} m³"` : "disabled"}>
+          <span class="cal-day">${day}${row?.estimated ? "<small>估算</small>" : ""}</span>
           ${
             row
               ? `<span class="cal-usage">${volume(row.usage, 2)}</span>
                  <span class="cal-cost">¥${money(cost)}</span>`
               : `<span class="cal-usage placeholder">-</span><span class="cal-cost placeholder">-</span>`
           }
-        </div>`;
+        </button>`;
     }
 
     const monthRows = [...dailyMap.values()].filter(row =>
@@ -776,75 +467,24 @@ class JinanWaterCard extends HTMLElement {
       ? monthRows.reduce((sum, row) => sum + row.cost, 0) : null;
 
     return `
-      <ha-card class="panel-card">
+      <div class="panel-card">
         ${this._monthNav()}
         <div class="cal-week">${["一", "二", "三", "四", "五", "六", "日"]
           .map((day) => `<span>${day}</span>`)
           .join("")}</div>
         <div class="cal-grid">${cells}</div>
+        <div class="reading">点击日期查看用量和表读数</div>
         <div class="cal-footer">
           已记录 ${volume(totalUsage)} m³ / ¥ ${money(totalCost)}
           <span class="cal-note">费用含账单分摊和未出账估算，缺少计价依据时显示 --</span>
         </div>
-      </ha-card>`;
+      </div>`;
   }
 
-  _renderDayChartPanel() {
-    const { year, month } = this._cal;
-    const prefix = `${year}-${String(month).padStart(2, "0")}-`;
-    const rows = this._daily().filter(row => row.date.startsWith(prefix));
-    const nav = this._monthNav();
-    if (!rows.length) {
-      return `<ha-card class="panel-card">${nav}<div class="empty">本月暂无用水记录</div></ha-card>`;
-    }
-
-    const total = rows.reduce((sum, row) => sum + row.usage, 0);
-    const peak = Math.max(...rows.map(row => row.usage));
-    const top = peak === 0 ? 1 : Math.ceil(peak * 10) / 10;
-    const byDay = new Map(rows.map(row => [Number(row.date.slice(-2)), row]));
-    const count = new Date(year, month, 0).getDate();
-    const bars = Array.from({ length: count }, (_, i) => {
-      const day = i + 1;
-      const label = day === 1 || (day % 5 === 0 && day <= count - 3) || day === count ? day : "";
-      const tick = `<span class="day-tick">${label}</span>`;
-      const row = byDay.get(day);
-      if (!row) return `<div class="day-slot">${tick}</div>`;
-      const detail = [
-        `${month}月${day}日${row.estimated ? "（估算）" : ""}`,
-        `${volume(row.usage, 3)} m³`,
-        row.cost == null ? "" : `¥${money(row.cost)}`,
-        row.reading == null ? "" : `表读数 ${volume(row.reading)} m³`,
-      ].filter(Boolean).join("  ·  ");
-      return `<button type="button" class="day-slot${row.estimated ? " estimated" : ""}"
-        data-action="show-day" aria-label="${escapeHtml(detail)}">
-        <span class="day-bar${row.usage === 0 ? " zero" : ""}" style="height:${row.usage / top * 100}%"></span>${tick}
-      </button>`;
-    }).join("");
-    return `<ha-card class="panel-card">
-      ${nav}
-      <div class="day-summary"><strong>${volume(total, 3)} m³</strong>
-        <span>已记录 ${rows.length} 天 · 日均 ${volume(total / rows.length)} m³</span>
-      </div>
-      <div class="day-plot">
-        ${[0, 0.5, 1].map(fraction => `<div class="day-rule" style="bottom:${fraction * 100}%"><span>${volume(top * fraction)}</span></div>`).join("")}
-        ${bars}
-      </div>
-      <div class="day-detail">选择日期查看用量、费用和表读数</div>
-    </ha-card>`;
-  }
-
-  _showDay(button) {
-    const plot = button.parentElement;
-    plot.querySelector(".selected")?.classList.remove("selected");
-    button.classList.add("selected");
-    plot.nextElementSibling.textContent = button.getAttribute("aria-label");
-  }
-
-  /* ---- 历史账单（可展开明细） ---- */
   _renderOrdersPanel() {
     const orders = this._orders();
     if (!orders.length) {
-      return `<ha-card class="panel-card"><div class="empty">暂无账单记录</div></ha-card>`;
+      return `<div class="panel-card"><div class="empty">暂无账单记录</div></div>`;
     }
 
     const rows = orders
@@ -868,16 +508,15 @@ class JinanWaterCard extends HTMLElement {
 
         return `
           <div class="order${expanded ? " open" : ""}">
-            <div class="order-row" data-action="toggle-order" data-id="${escapeHtml(order.id)}">
-              <span class="order-icon">${icon("calendar", 15)}</span>
+            <button class="order-row" aria-expanded="${expanded}" data-action="toggle-order" data-id="${escapeHtml(order.id)}">
               <span class="order-main">
                 <span class="order-title">${escapeHtml(monthLabel)}</span>
                 <span class="order-sub">抄表 ${escapeHtml(order.readDate || "--")}</span>
               </span>
               <span class="order-amount">${money(order.amount)} 元</span>
               <span class="tag ${order.unpaid ? "unpaid" : "paid"}">${order.unpaid ? "未缴费" : "已缴费"}</span>
-              <span class="order-chev">${icon(expanded ? "chevronUp" : "chevronDown", 16)}</span>
-            </div>
+              <span class="order-chev">${expanded ? "⌃" : "⌄"}</span>
+            </button>
             <div class="order-detail">
               <div class="detail-grid">
                 ${this._detailItem("上次表数", `${volume(order.readLast)} m³`)}
@@ -907,12 +546,12 @@ class JinanWaterCard extends HTMLElement {
       .join("");
 
     return `
-      <ha-card class="panel-card">
-        <div class="panel-head">${icon("list", 15)} 历史账单
+      <div class="panel-card">
+        <div class="panel-head">历史账单
           <span class="panel-sub">共 ${orders.length} 笔</span>
         </div>
         <div class="order-list">${rows}</div>
-      </ha-card>`;
+      </div>`;
   }
 
   _detailItem(label, value) {
@@ -935,8 +574,7 @@ const EDITOR_SCHEMA = [
         mode: "dropdown",
         options: [
           { value: "", label: "都不展开" },
-          { value: "calendar", label: "水费日历" },
-          { value: "dayChart", label: "每日用水" },
+          { value: "calendar", label: "每日明细" },
           { value: "orders", label: "历史账单" },
         ],
       },
@@ -1048,114 +686,61 @@ class JinanWaterCardEditor extends HTMLElement {
  * 样式
  * ========================================================================== */
 const STYLES = `
-  :host { display: block; --jw-border: #e6e8eb; }
+  :host {
+    --muted: var(--secondary-text-color, #647985);
+    --jw-border: var(--divider-color, #dce5e9);
+    --soft: color-mix(in srgb, currentColor 5%, transparent);
+    --accent: #00888a;
+    container-type: inline-size;
+    display: block;
+  }
   * { box-sizing: border-box; }
-  .ico { vertical-align: -2px; }
-
-  ha-card {
-    background: var(--ha-card-background, var(--card-background-color, #fff));
-    color: var(--primary-text-color, #1c1c1e);
-    border-radius: var(--ha-card-border-radius, 12px);
+  ha-card { display: block; background: var(--ha-card-background, var(--card-background-color, #fff)); border-radius: var(--ha-card-border-radius, 16px); padding: 0 4%; color: var(--primary-text-color, #152f3b); font-size: 14px; font-variant-numeric: tabular-nums; }
+  button { cursor: pointer; text-align: left; font: inherit; color: inherit; border: 0; background: none; padding: 0; width: 100%; }
+  .row, .metrics, .note { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  small, .bounds, .empty { font-size: 12px; color: var(--muted); }
+  .empty { padding: 16px; }
+  header { padding: 12px 0; font-size: 16px; }
+  header img { width: 30px; border-radius: 50%; }
+  .row small { margin-left: auto; text-align: right; }
+  .hero { display: block; background: linear-gradient(118deg,#064559,#006477 62%,#00858d); color: white; padding: 16px 5%; border-radius: 14px; position: relative; overflow: hidden; }
+  .art { position: absolute; width: 42%; right: 0; bottom: 0; opacity: .22; pointer-events: none; }
+  .hero .row { position: relative; color: #dcf9f7; font-size: 12px; flex-wrap: wrap; }
+  .hero b { font-size: 15px; color: white; }
+  .hero small { color: inherit; }
+  .badge { background: #ffffff25; border-radius: 20px; padding: 2px 7px; font-size: 11px; }
+  .totals { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin: 12px 0 16px; }
+  .totals strong { display: block; font-size: 21px; color: var(--primary-text-color, #152f3b); line-height: 1.2; margin-top: 4px; }
+  .totals em { font-style: normal; font-size: 15px; font-weight: 500; }
+  .hero .totals { color: #c2eaed; margin: 17px 0 13px; }
+  .hero strong { color: white; font-size: clamp(26px, 8.6cqw, 42px); letter-spacing: -.6px; }
+  .hero .totals span + span { width: 56%; border-left: 1px solid #ffffff38; padding-left: 7%; }
+  .link::after { content: " ›"; font-size: 16px; }
+  [aria-expanded=true] .link::after { display: inline-block; transform: rotate(90deg); margin-left: 4px; }
+  .tier-2 { --accent: #c4770f; }
+  .tier-3 { --accent: #bf475d; }
+  .note, .active, .progress, .last .link { color: color-mix(in srgb, var(--accent) 82%, var(--primary-text-color, #152f3b)); }
+  .note, .metrics { flex-wrap: wrap; font-size: 12px; padding: 9px 4%; margin-top: 8px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .annual { padding: 18px 1% 16px; }
+  .annual .totals span:last-child { text-align: right; }
+  .progress { font-size: 13px; }
+  .bar { border-radius: 8px; background: var(--soft); margin: 10px 0 7px; }
+  .bar div { position: relative; height: 8px; border-radius: inherit; background: var(--accent); }
+  .bar div::after { content: ""; position: absolute; right: -6px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: white; border: 3px solid var(--accent); }
+  .rates, .split { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 10px; text-align: center; font-size: 12px; color: var(--muted); }
+  .rates div, .split span { border-radius: 9px; background: var(--soft); padding: 8px 0; }
+  .rates b { display: block; font-size: 15px; margin: 3px 0; }
+  .rates small { color: inherit; font-size: 11px; }
+  .rates .active, .split span:last-child { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .metrics { margin: 0 0 12px; }
+  .last { border-top: 1px solid var(--jw-border); padding: 13px 0; font-size: 13px; }
+  .last small { display: block; margin-top: 4px; text-align: left; }
+  .panel-card { padding: 12px 0; }
+  @container (max-width: 380px) {
+    .hero small, header small, .note, .split { font-size: 11px; }
+    .rates b { font-size: 14px; }
+    .hero .totals span + span { padding-left: 4%; }
   }
-  .main-card { padding: 12px 12px 10px; }
-  .panel-card { padding: 12px; margin-top: 10px; }
-  .empty { padding: 18px; text-align: center; color: var(--secondary-text-color, #8a8a8e); font-size: 13px; }
-
-  /* ---------- 顶部：标题 + 同步时间 ---------- */
-  .card-title-row { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
-  .card-title { font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
-  .card-meta { font-size: 11px; line-height: 1.45; color: var(--secondary-text-color, #8a8a8e); text-align: right; }
-
-  /* ---------- 三个平行指标 ---------- */
-  .metrics { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-  .metric {
-    background: var(--secondary-background-color, rgba(0,0,0,0.04));
-    border-radius: 10px; padding: 9px 10px; min-width: 0;
-  }
-  .metric-label { font-size: 11.5px; color: var(--secondary-text-color, #8a8a8e); display: flex; align-items: center; gap: 4px; }
-  .metric-value { font-size: 20px; font-weight: 700; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .metric-value .cur { font-size: 11px; margin-right: 1px; font-weight: 500; }
-  .metric.warn .metric-value { color: ${COLOR_WARN}; }
-
-  /* ---------- 本期用水 ---------- */
-  .usage-card {
-    margin-top: 10px; border-radius: 12px; padding: 10px 12px;
-    border: 1px solid var(--jw-border);
-    background: var(--ha-card-background, #fff);
-  }
-  .section-head {
-    font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 5px;
-    color: var(--primary-text-color, #1c1c1e);
-  }
-  .usage-body { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-  .usage-left { flex: 1 1 46%; min-width: 0; }
-  .usage-value { font-size: 24px; font-weight: 700; line-height: 1.15; }
-  .usage-value small { font-size: 12px; font-weight: 500; color: var(--secondary-text-color, #8a8a8e); }
-  .usage-cost { font-size: 14px; font-weight: 600; margin-top: 2px; }
-  .delta {
-    font-size: 11.5px; margin-top: 3px; position: relative; display: inline-block;
-    cursor: help; border-bottom: 1px dashed currentColor;
-  }
-  .delta-tip {
-    display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 6;
-    background: rgba(255,255,255,0.98); color: #1c1c1e; border: 1px solid var(--jw-border);
-    border-radius: 8px; padding: 6px 9px; box-shadow: 0 4px 14px rgba(0,0,0,.14);
-    font-size: 11px; line-height: 1.55; white-space: nowrap; text-align: left;
-  }
-  .delta:hover .delta-tip { display: block; }
-  .delta-tip-title { font-weight: 700; margin-bottom: 2px; }
-  .usage-spark { flex: 1 1 54%; cursor: pointer; position: relative; }
-  .spark-empty { font-size: 11px; color: var(--secondary-text-color, #8a8a8e); text-align: center; padding: 20px 0; }
-  .spark-legend { display: flex; justify-content: center; gap: 10px; margin-top: 2px; font-size: 10px; color: var(--secondary-text-color, #8a8a8e); }
-  .spark-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; vertical-align: -1px; }
-  .spark-legend i.dashed { height: 3px; border-radius: 2px; }
-
-  /* ---------- 本期用水卡头部的小字（抄表日期） ---------- */
-  .section-sub { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--secondary-text-color, #8a8a8e); }
-
-  /* ---------- 年用水阶梯（2 行：连续色块进度条 + 区间） ---------- */
-  .ladder-block { margin-top: 12px; }
-  .ladder-value { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--secondary-text-color, #8a8a8e); white-space: nowrap; }
-  .period-note { font-size: 11px; color: var(--secondary-text-color, #687785); }
-  .bill-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 12px; margin: 6px 0; }
-  .ladder-band { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
-  .ladder-tier {
-    position: relative; height: 30px; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .ladder-tier:first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
-  .ladder-tier:last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-  .ladder-tier.t1 { background: #dcecf8; }
-  .ladder-tier.t2 { background: #e7e3f8; }
-  .ladder-tier.t3 { background: #f7e6f2; }
-  .ladder-tier-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width .35s ease; }
-  .ladder-tier.t1 .ladder-tier-fill { background: #5aa9e0; }
-  .ladder-tier.t2 .ladder-tier-fill { background: #8f83db; }
-  .ladder-tier.t3 .ladder-tier-fill { background: #c57fc6; }
-  .ladder-tier-name { position: relative; z-index: 1; font-size: 11.5px; font-weight: 700; color: #26445c; }
-  .ladder-bolt {
-    position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 2;
-    color: #123c5c; display: flex; pointer-events: none;
-    filter: drop-shadow(0 0 2px rgba(255,255,255,.95));
-    transition: left .35s ease;
-  }
-  .ladder-ranges { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 4px; }
-  .ladder-range { text-align: center; font-size: 11px; padding: 4px 0; font-weight: 600; }
-  .ladder-range.t1 { background: #eaf5fd; color: #1b6fa8; border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
-  .ladder-range.t2 { background: #efeefb; color: #4b3f9e; }
-  .ladder-range.t3 { background: #fbeef8; color: #8a3b83; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-
-  /* ---------- 按钮 ---------- */
-  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 12px; }
-  .action {
-    display: flex; align-items: center; justify-content: center; gap: 4px;
-    height: 38px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-weight: 500;
-    background: var(--secondary-background-color, rgba(0,0,0,0.04));
-    border: 1px solid transparent; transition: all .18s ease; user-select: none;
-  }
-  .action:hover { border-color: ${COLOR_USAGE}; }
-  .action.active { background: #d7ecfb; border-color: ${COLOR_USAGE}; color: #1b6fa8; font-weight: 700; }
-
   /* ---------- 面板通用 ---------- */
   .panel-head { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
   .panel-sub { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--secondary-text-color, #8a8a8e); }
@@ -1170,60 +755,32 @@ const STYLES = `
   }
   .nav-btn:hover { background: var(--secondary-background-color, rgba(0,0,0,0.06)); }
   .today-btn { font-size: 11.5px; }
-  .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
   .cal-week { margin: 8px 0 4px; }
   .cal-week span { text-align: center; font-size: 11px; color: var(--secondary-text-color, #8a8a8e); }
   .cal-cell {
-    min-height: 52px; border-radius: 7px; padding: 4px 2px;
+    overflow-wrap: anywhere; min-height: 52px; border-radius: 7px; padding: 4px 2px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
     background: transparent;
   }
-  .cal-cell.empty { background: transparent; }
-  .cal-cell.has-data { background: #eaf5fd; }
-  .cal-day { font-size: 13.5px; font-weight: 600; }
-  .cal-usage { font-size: 10px; color: ${COLOR_USAGE}; }
-  .cal-cost { font-size: 10px; color: ${COLOR_COST}; }
+  .cal-cell.empty { padding: 0; }
+  .cal-cell.has-data { background: var(--soft); }
+  .cal-day small { font-size: 9px; margin-left: 2px; }
+  .cal-day { font-size: 12px; font-weight: 600; }
+  .cal-usage { font-size: 10px; color: var(--accent); }
+  .cal-cost { font-size: 10px; color: var(--muted); }
   .cal-usage.placeholder, .cal-cost.placeholder { visibility: hidden; }
-  .cal-cell.today { outline: 2px solid ${COLOR_USAGE}; outline-offset: -2px; }
+  .cal-cell.today { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .reading { font-size: 12px; margin-top: 8px; }
   .cal-footer { margin-top: 8px; font-size: 11.5px; color: var(--secondary-text-color, #6b7280); display: flex; flex-wrap: wrap; gap: 6px; }
   .cal-note { opacity: .8; }
 
-  /* ---------- 图表 ---------- */
-  .day-summary, .day-detail, .day-plot { color: var(--secondary-text-color, #687785); font-variant-numeric: tabular-nums; }
-  .day-summary { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px; margin:16px 0 20px; font-size:12px; }
-  .day-summary strong { color:var(--primary-text-color); font-size:21px; }
-  .day-plot { display:flex; height:140px; position:relative; margin:0 6px 32px 34px; font-size:11px; }
-  .day-rule { position:absolute; width:100%; border-top:1px dashed var(--jw-border); pointer-events:none; }
-  .day-rule span { position:absolute; right:calc(100% + 7px); transform:translateY(-50%); }
-  .day-slot { display:flex; flex:1; position:relative; min-width:0; align-items:flex-end; justify-content:center; padding:0; border:0; background:none; color:inherit; font:inherit; }
-  button.day-slot { cursor:pointer; }
-  .day-tick { position:absolute; top:calc(100% + 6px); }
-  .day-bar { width:72%; min-height:3px; border-radius:3px 3px 0 0; background:${COLOR_USAGE}; }
-  .day-bar.zero { background:var(--secondary-text-color,#8495a5); opacity:.5; border-radius:2px; }
-  .day-slot.estimated .day-bar { background:repeating-linear-gradient(135deg,${COLOR_USAGE} 0 3px,#a7dafa 3px 5px); }
-  .day-slot.selected { background:rgba(47,155,224,.12); }
-  .day-slot.selected .day-bar { background:var(--primary-color,#087abf); opacity:1; }
-  .day-detail { padding:9px 6px; border-radius:8px; text-align:center; font-size:12px; line-height:1.6; background:var(--secondary-background-color, #edf4f9); }
-  .chart-tooltip {
-    position: absolute; z-index: 5; pointer-events: none;
-    background: rgba(255,255,255,0.97); color: #1c1c1e;
-    border: 1px solid var(--jw-border); border-radius: 8px; padding: 6px 8px;
-    box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 11px; line-height: 1.5; min-width: 108px;
-  }
-  .tt-date { font-weight: 600; margin-bottom: 2px; }
-  .tt-row { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .tt-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-
   /* ---------- 历史账单 ---------- */
   .order-list { display: flex; flex-direction: column; gap: 7px; }
-  .order { border-radius: 10px; overflow: hidden; background: #eef6fb; }
+  .order { border-radius: 10px; overflow: hidden; background: var(--soft); }
   .order-row {
     display: flex; align-items: center; gap: 8px; padding: 9px 10px; cursor: pointer;
     user-select: none;
-  }
-  .order-icon {
-    width: 26px; height: 26px; border-radius: 50%; background: #2f9be0; color: #fff;
-    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
   }
   .order-main { display: flex; flex-direction: column; min-width: 0; }
   .order-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
@@ -1233,14 +790,14 @@ const STYLES = `
     font-size: 11px; padding: 3px 9px; border-radius: 6px; color: #fff; white-space: nowrap;
     font-weight: 600;
   }
-  .tag.unpaid { background: ${COLOR_WARN}; }
-  .tag.paid { background: #12b76a; }
+  .tag.unpaid { background: #b35c00; }
+  .tag.paid { background: #087959; }
   .order-chev { color: var(--secondary-text-color, #8a8a8e); display: flex; align-items: center; }
-  .order-detail { display: none; padding: 0 10px 10px; background: var(--ha-card-background, #fff); }
+  .order-detail { display: none; padding: 0 10px 10px; background: var(--ha-card-background, var(--card-background-color, #fff)); }
   .order.open .order-detail { display: block; }
-  .order.open { background: #e6f2fa; }
+  .order.open { background: var(--soft); }
   .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 8px 0 10px; }
-  .detail-item { font-size: 12px; display: flex; gap: 2px; }
+  .detail-item { font-size: 12px; display: flex; flex-wrap: wrap; gap: 2px; }
   .detail-k { color: var(--secondary-text-color, #8a8a8e); white-space: nowrap; }
   .detail-v { font-weight: 500; }
   .detail-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1253,10 +810,6 @@ const STYLES = `
   .total-label { text-align: right !important; font-weight: 600; }
   .total-value { font-weight: 700; font-size: 13.5px; white-space: nowrap; }
 
-  @media (max-width: 380px) {
-    .metric-value { font-size: 17px; }
-    .usage-value { font-size: 21px; }
-  }
 `;
 
 /* ============================================================================
@@ -1274,7 +827,7 @@ if (!window.customCards.some((card) => card.type === "jinan-water-card")) {
   window.customCards.push({
     type: "jinan-water-card",
     name: "济南水务水费卡片",
-    description: "水费余额/欠费/违约金、最近账单、每日用水、年用水阶梯和水费日历",
+    description: "本期用水与预估水费、年度阶梯、每日明细和历史账单",
     preview: true,
     documentationURL: "https://github.com/kuailezhiyuan/JinanWaterHA",
   });

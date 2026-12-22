@@ -25,15 +25,17 @@ class Rate:
     limits: tuple[Decimal, ...]
     prices: tuple[Decimal, ...]
 
-    def charge(self, used, amount):
-        """对本次新增用量分段计价，保留小数吨。"""
-        cost = D(0)
+    def portions(self, used, amount):
+        """按档返回本次用量和对应单价。"""
         for limit, price in zip(self.limits, self.prices):
             part = max(D(0), min(amount, limit - used))
-            cost += part * price
+            yield part, price
             amount -= part
             used += part
-        return cost + amount * self.prices[-1]
+        yield amount, self.prices[-1]
+
+    def charge(self, used, amount):
+        return sum(qty * price for qty, price in self.portions(used, amount))
 
 
 CITY_LIMITS = (D(144), D(288))
@@ -234,7 +236,8 @@ def calculate(account, invoices, days, rule, today):
     if previous and start <= today:
         info["unbilled_start"] = start.isoformat()
     if complete:
-        info["unbilled_usage"] = float(sum(days[d] for d in pending))
+        pending_usage = sum((days[d] for d in pending), D(0))
+        info["unbilled_usage"] = float(pending_usage)
 
     if rule:
         rate = rate_for(rule, today)
@@ -252,6 +255,14 @@ def calculate(account, invoices, days, rule, today):
         # 跨年账期从预计出账年的第一档开始，最终以实际账单覆盖。
         estimate_rate = rate_for(rule, next_month or today)
         running = billed.get((next_month or today).year, D(0))
+        if complete:
+            info["unbilled_parts"] = [
+                {"tier": i, "usage": float(qty), "price": float(price)}
+                for i, (qty, price) in enumerate(
+                    estimate_rate.portions(running, pending_usage), 1
+                )
+                if qty
+            ]
         expected = start
         for day in pending:
             if day != expected and estimate_rate.limits:

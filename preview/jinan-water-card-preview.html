@@ -10,6 +10,7 @@
     font-family: "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
     color: #1c1c1e;
   }
+  jinan-water-card::part(logo) { content: url(../custom_components/jinan_water/brand/icon.png); }
   .layout { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
   .col { width: 400px; }
   .col > h3 { font-size: 13px; font-weight: 600; color: #6b7280; margin: 0 0 6px 2px; }
@@ -33,10 +34,6 @@
   <div class="col" data-view="calendar">
     <h3>水费日历</h3>
     <jinan-water-card id="c2"></jinan-water-card>
-  </div>
-  <div class="col" data-view="dayChart">
-    <h3>每日用水</h3>
-    <jinan-water-card id="c3"></jinan-water-card>
   </div>
   <div class="col" data-view="orders">
     <h3>历史账单（第一笔已展开）</h3>
@@ -69,7 +66,7 @@ function buildDailyGraph() {
     rows.push({
       date: iso,
       value, ZhiDu: reading, cost: Number((value * 4.2).toFixed(2)),
-      estimated: iso === "2026-09-10",
+      estimated: iso === "2026-09-03",
       value3: Number((0.28 + (seed / 100) * 0.18).toFixed(2)),
     });
   }
@@ -90,7 +87,7 @@ const ORDERS = [
     write_off_time:"2026-07-10T08:00:00", pay_channel:"微信" },
 ];
 
-const now = new Date();
+const now = new Date("2026-09-13T08:00:00+08:00");
 const states = {};
 const put = (key, state, attributes = {}) => {
   const id = `sensor.jinan_water_${key}_${GS}`;
@@ -107,7 +104,7 @@ put("balance", "0", { unit_of_measurement: "元" });
 put("pending_fee", "205.80", { unit_of_measurement: "元" });
 put("penalty_fee", "0", { unit_of_measurement: "元" });
 const daily = buildDailyGraph();
-put("tariff", "济南城区居民", { limits:[144,288], prices:[4.2,7,12.6], billing_year:2026, remaining:63, unbilled_start:"2026-09-10", unbilled_usage:1.19, complete:true, billed_cost:340.2, unbilled:4.998 });
+put("tariff", "济南城区居民", { limits:[144,288], prices:[4.2,7,12.6], billing_year:2026, remaining:63, unbilled_start:"2026-09-10", unbilled_usage:1.19, next_month:"2026-11", tier:1, annual:81, unbilled_parts:[{tier:1, usage:1.19, price:4.2}], complete:true, billed_cost:340.2, unbilled:4.998 });
 put("usage", "49", { unit_of_measurement: "m³" });
 put("current_fee", "205.80", { unit_of_measurement: "元" });
 put("yearly_usage", "81", { unit_of_measurement: "m³" });
@@ -119,136 +116,14 @@ put("order_meter_date", "2026-09-09");
 
 const hass = { states, callService: () => {}, callWS: async () => ({}) };
 
-/* 四个视图各渲染一个实例 */
 const config = { gs: GS, title: "济南水务" };
-const panels = ["", "calendar", "dayChart", "orders"];
-
 customElements.whenDefined("jinan-water-card").then(() => {
-  ["c1", "c2", "c3", "c4"].forEach((id, index) => {
-    const card = document.getElementById(id);
-    card.setConfig({ ...config, default_panel: panels[index] });
+  for (const card of document.querySelectorAll("jinan-water-card")) {
+    const view = card.parentElement.dataset.view;
+    card.setConfig({ ...config, default_panel: view === "default" ? "" : view });
     card._cal = {year:2026,month:9};
     card.hass = hass;
-    if (index === 3) {
-      // 历史账单：默认展开第一笔，便于验证明细表格
-      setTimeout(() => {
-        const row = card.shadowRoot.querySelector(".order-row");
-        if (row) row.click();
-      }, 30);
-    }
-  });
-
-  // 单视图放大模式：?only=default|calendar|dayChart|orders（用于截图细看）
-  const params = new URLSearchParams(location.search);
-  const only = params.get("only");
-  if (only) {
-    const key = only === "0" ? "default" : only === "2" ? "dayChart" : only;
-    document.querySelectorAll(".col").forEach((col) => {
-      if (col.dataset.view !== (key === "1" ? "calendar" : key === "3" ? "orders" : key)) col.remove();
-    });
-    const col = document.querySelector(".col");
-    if (col) col.style.width = "430px";
-  }
-
-  // 全量阴影 DOM 文本导出：?shadow=1（用于脚本化文本校验，不依赖截图）
-  if (params.get("shadow")) {
-    setTimeout(() => {
-      const card = document.querySelector("jinan-water-card");
-      const pre = document.createElement("pre");
-      pre.style.cssText = "white-space:pre-wrap;font-size:12px;background:#111;color:#0f0;padding:8px;";
-      pre.textContent = card.shadowRoot.innerHTML;
-      document.body.appendChild(pre);
-    }, 250);
-  }
-
-  // hover 探针：?hover=1（脚本派发 mousemove，验证 tooltip 是否真的弹出）
-  if (params.get("hover")) {
-    setTimeout(() => {
-      const card = document.querySelector("jinan-water-card");
-      const root = card.shadowRoot;
-      const lines = [];
-      const fire = (target, ratio) => {
-        if (!target) return null;
-        const rect = target.getBoundingClientRect();
-        const x = rect.left + rect.width * ratio;
-        const y = rect.top + rect.height * 0.5;
-        target.dispatchEvent(new MouseEvent("mousemove", {
-          bubbles: true, composed: true, clientX: x, clientY: y,
-        }));
-        const container = target.closest(".usage-spark");
-        const tip = container && container.querySelector(".chart-tooltip");
-        return tip ? { hidden: tip.hidden, text: tip.textContent.trim(), left: tip.style.left } : null;
-      };
-      const spark = root.querySelector('.usage-spark [data-chart="spark"]');
-      const day = root.querySelector('button.day-slot');
-      lines.push("spark 存在: " + !!spark + " / day 存在: " + !!day);
-      const r1 = fire(spark, 0.6);
-      lines.push("--- 本期用水 sparkline hover(60%) ---");
-      lines.push(r1 ? `hidden=${r1.hidden} left=${r1.left}\n${r1.text}` : "(未取到 tooltip)");
-      if (day) {
-        fire(day, 0.5);
-        lines.push(root.querySelector(".day-detail").textContent);
-      }
-      const cursor = root.querySelector(".chart-cursor");
-      lines.push("cursor opacity: " + (cursor ? cursor.style.opacity : "n/a"));
-      // 再派发 mouseleave 到宿主，验证 tooltip 收起
-      card.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, composed: true }));
-      const after = root.querySelector(".usage-spark .chart-tooltip");
-      lines.push("mouseleave 后 hidden: " + (after ? after.hidden : "n/a"));
-      const pre = document.createElement("pre");
-      pre.style.cssText = "background:#111;color:#0f0;font-size:14px;padding:10px;white-space:pre-wrap;";
-      pre.textContent = lines.join("\n");
-      document.body.appendChild(pre);
-    }, 300);
-  }
-
-  // 诊断模式：?diag=1（把关键元素的实际尺寸打印到页面上，便于脚本化验证）
-  if (params.get("diag")) {
-    setTimeout(() => {
-      const card = document.querySelector("jinan-water-card");
-      const root = card.shadowRoot;
-      const probe = (selector) => {
-        const el = root.querySelector(selector);
-        if (!el) return `${selector}: 缺失`;
-        const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return `${selector}: ${rect.width.toFixed(0)}x${rect.height.toFixed(0)} display=${style.display} bg=${style.backgroundColor} h=${style.height}`;
-      };
-      const lines = [
-        probe("ha-card.main-card"),
-        probe(".section-sub"),
-        probe(".ladder-block"),
-        probe(".ladder-band"),
-        probe(".ladder-tier"),
-        probe(".ladder-tier .ladder-tier-fill"),
-        probe(".ladder-bolt"),
-        probe(".ladder-ranges"),
-        probe(".ladder-value"),
-        probe(".ladder-money"),
-        probe(".mini-row"),
-        probe(".usage-spark svg"),
-        probe(".spark-legend"),
-        probe(".delta"),
-        probe(".delta-tip"),
-        "shadow children: " + [...root.children].map((n) => n.tagName.toLowerCase()).join(","),
-        "light children: " + [...document.body.children].map((n) => n.tagName.toLowerCase() + (n.id ? "#" + n.id : "")).join(","),
-        "--- 有背景色的元素 ---",
-      ];
-      root.querySelectorAll("*").forEach((el) => {
-        const style = getComputedStyle(el);
-        const bg = style.backgroundColor;
-        if (bg && bg !== "rgba(0, 0, 0, 0)" && !bg.includes("0, 0, 0, 0")) {
-          const rect = el.getBoundingClientRect();
-          lines.push(
-            `${el.tagName.toLowerCase()}.${el.className || "-"} @(${rect.left.toFixed(0)},${rect.top.toFixed(0)}) ${rect.width.toFixed(0)}x${rect.height.toFixed(0)} bg=${bg}`,
-          );
-        }
-      });
-      const pre = document.createElement("pre");
-      pre.style.cssText = "background:#111;color:#0f0;font-size:14px;padding:10px;white-space:pre-wrap;";
-      pre.textContent = lines.join("\n");
-      document.body.appendChild(pre);
-    }, 200);
+    card.shadowRoot.querySelector(".order-row")?.click();
   }
 });
 </script>

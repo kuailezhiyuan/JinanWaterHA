@@ -213,8 +213,21 @@ def test_bill_month_controls_tier_reset():
     info, costs = calculate(ACCOUNT, bills, days, AUTO, date(2025, 12, 31))
     assert info["tier"] == 2 and info["unbilled_usage"] == 1
     assert costs["2025-12-30"] == 4.2
+    assert info["unbilled_parts"] == [{"tier": 1, "usage": 1, "price": 4.2}]
     assert info["next_month"] == "2026-02"
     bills.append({"r1": "2025-12-31", "smDate": "2026-01", "sl": 1, "zje": 4.2})
     info, _ = calculate(ACCOUNT, bills, days, AUTO, date(2026, 1, 1))
     assert info["annual"] == 1 and info["tier"] == 1
     assert "next_month" not in info
+
+
+def test_pending_tier_split_matches_daily_cost():
+    bills = [{"r1": "2026-08-06", "sl": 139, "zje": 583.8}]
+    days = {date(2026, 8, 7): D(6), date(2026, 8, 8): D(6)}
+    info, costs = calculate(ACCOUNT, bills, days, AUTO, date(2026, 8, 9))
+    assert info["tier"] == 1 and info["remaining"] == 5
+    assert info["unbilled_parts"] == [
+        {"tier": 1, "usage": 5, "price": 4.2},
+        {"tier": 2, "usage": 7, "price": 7},
+    ]
+    assert sum(costs.values()) == info["unbilled"] == 70

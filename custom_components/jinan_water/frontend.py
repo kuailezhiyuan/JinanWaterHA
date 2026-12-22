@@ -78,7 +78,7 @@ async def async_register_card(hass: HomeAssistant) -> bool:
     # 带版本号：升级后 URL 变化，浏览器会重新拉取而不是用旧缓存
     url = f"{CARD_URL_PATH}?v={version}"
 
-    if not await _async_register_static_path(hass, CARD_URL_PATH, CARD_FILE):
+    if not await _async_register_static_paths(hass):
         return False
 
     if await _async_add_lovelace_resource(hass, url):
@@ -89,21 +89,24 @@ async def async_register_card(hass: HomeAssistant) -> bool:
 
 
 # ------------------------------------------------------------------
-async def _async_register_static_path(
-    hass: HomeAssistant, url_path: str, file_path: Path
-) -> bool:
+async def _async_register_static_paths(hass: HomeAssistant) -> bool:
     """把集成自带的卡片挂到 HA 静态路径。"""
-    path_str = str(file_path)
     try:
         from homeassistant.components.http import StaticPathConfig
 
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(url_path, path_str, True)]
+            [
+                StaticPathConfig(CARD_URL_PATH, str(CARD_FILE), True),
+                StaticPathConfig(
+                    f"/{DOMAIN}/icon.png",
+                    str(CARD_DIR.parent / "brand" / "icon.png"),
+                    True,
+                ),
+            ]
         )
-        _LOGGER.debug("已注册卡片静态路径 %s -> %s", url_path, path_str)
         return True
     except Exception as err:  # noqa: BLE001 - 静态路径失败不应拖垮集成
-        _LOGGER.exception("注册卡片静态路径 %s 失败: %s", url_path, err)
+        _LOGGER.exception("注册卡片静态路径 %s 失败: %s", CARD_URL_PATH, err)
         return False
 
 
