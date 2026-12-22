@@ -17,17 +17,40 @@
         "data": {
           "selected_gs": "户号"
         }
+      },
+      "tariff": {
+        "title": "户号 {gs} 的水价",
+        "description": "自动识别无法确定时只同步用水和账单。自定义请填写两档上限和三档到户单价，非阶梯只填第一档单价。生效日期留空表示从最早记录开始，同日设置会替换原方案，已出账明细优先。",
+        "data": {
+          "plan": "水价方案",
+          "effective": "生效日期",
+          "limit1": "第一档上限（m³）",
+          "limit2": "第二档上限（m³）",
+          "price1": "第一档或固定单价（元/m³）",
+          "price2": "第二档单价（元/m³）",
+          "price3": "第三档单价（元/m³）"
+        }
       }
     },
     "error": {
       "api_connection_failed": "无法连接到济南水务服务器",
       "no_bangding_data": "未获取到绑定的户号信息",
-      "no_gs_selected": "请至少选择一个户号"
+      "no_gs_selected": "请至少选择一个户号",
+      "invalid_tiers": "请填写两档上限和三档价格，第二档上限须高于第一档。",
+      "missing_price": "请填写固定单价。",
+      "invalid_number": "上限和单价必须为正数。"
     }
   },
   "options": {
     "step": {
-      "init": {
+      "select_gs": {
+        "title": "选择户号",
+        "description": "请选择要添加的用水户号",
+        "data": {
+          "selected_gs": "户号"
+        }
+      },
+      "account": {
         "title": "修改济南水务配置",
         "description": "修改您的济南水务账号信息",
         "data": {
@@ -37,18 +60,34 @@
           "phone_num": "手机号"
         }
       },
-      "select_gs": {
-        "title": "选择户号",
-        "description": "请选择要添加的用水户号",
+      "init": {
+        "title": "济南水务设置",
+        "menu_options": {
+          "pricing": "按户号设置水价",
+          "account": "修改账户或选择户号"
+        }
+      },
+      "tariff": {
+        "title": "户号 {gs} 的水价",
+        "description": "自动识别无法确定时只同步用水和账单。自定义请填写两档上限和三档到户单价，非阶梯只填第一档单价。生效日期留空表示从最早记录开始，同日设置会替换原方案，已出账明细优先。",
         "data": {
-          "selected_gs": "户号"
+          "plan": "水价方案",
+          "effective": "生效日期",
+          "limit1": "第一档上限（m³）",
+          "limit2": "第二档上限（m³）",
+          "price1": "第一档或固定单价（元/m³）",
+          "price2": "第二档单价（元/m³）",
+          "price3": "第三档单价（元/m³）"
         }
       }
     },
     "error": {
       "api_connection_failed": "无法连接到济南水务服务器",
       "no_bangding_data": "未获取到绑定的户号信息",
-      "no_gs_selected": "请至少选择一个户号"
+      "no_gs_selected": "请至少选择一个户号",
+      "invalid_tiers": "请填写两档上限和三档价格，第二档上限须高于第一档。",
+      "missing_price": "请填写固定单价。",
+      "invalid_number": "上限和单价必须为正数。"
     }
   },
   "services": {

@@ -15,7 +15,8 @@ from homeassistant.util import dt as dt_util
 from .api import JinanWaterApi
 from .frontend import async_remove_card, async_setup_card
 from .history import DailyHistoryStore
-from .water_statistics import JINAN, async_import_usage, daily_usage
+from .tariff import calculate
+from .water_statistics import JINAN, async_import_cost, async_import_usage, daily_usage
 from .const import (
     DOMAIN,
     CONF_PHONE_NUM,
@@ -184,7 +185,15 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
                     await async_import_usage(self.hass, gs, days)
                 except Exception:
                     _LOGGER.exception("户号 %s 导入每日用水统计失败", gs)
-                merged_data.setdefault(gs, {})[YIBIAO_DATA_KEY] = records
+                merged_data[gs][YIBIAO_DATA_KEY] = records
+                rules = data.get("tariffs", {}).get(gs, [])
+                try:
+                    info, costs = calculate(account_data.get(gs, {}), invoice_data[gs], days, rules, today)
+                    merged_data[gs]["tariff"] = info
+                    merged_data[gs]["daily_cost"] = costs
+                    await async_import_cost(self.hass, gs, costs)
+                except Exception:
+                    _LOGGER.exception("户号 %s 计算或导入水费失败", gs)
 
             # 步骤 6: 订单详情（账单全量记录，筛选并重命名字段）
             for gs in selected_gs:

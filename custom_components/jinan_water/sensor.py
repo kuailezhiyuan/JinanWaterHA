@@ -120,6 +120,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.append(PenaltyFeeSensor(coordinator, entry, gs))
         entities.append(UsageSensor(coordinator, entry, gs))
         entities.append(YearlyUsageSensor(coordinator, entry, gs))
+        entities.extend(cls(coordinator, entry, gs) for cls in (TariffSensor, TierSensor, MarginalPriceSensor, RemainingSensor, UnbilledSensor))
         entities.append(CurrentFeeSensor(coordinator, entry, gs))
         # 本期/上期订单相关传感器：实体ID前缀统一为 order_，便于在 HA 实体列表中排序相邻
         entities.append(MeterReadingStartSensor(coordinator, entry, gs))    # 本期初始表数
@@ -271,6 +272,49 @@ class UsageSensor(JinanWaterBaseSensor):
         return data.get("sl")
 
 
+class TariffSensor(JinanWaterBaseSensor):
+    _sensor_key = "tariff"
+    _attr_name = "水价方案"
+
+    @property
+    def native_value(self):
+        return self.gs_data.get("tariff", {}).get("plan")
+
+    @property
+    def extra_state_attributes(self):
+        return self.gs_data.get("tariff", {})
+
+
+class TariffValueSensor(JinanWaterBaseSensor):
+    @property
+    def native_value(self):
+        return self.gs_data.get("tariff", {}).get(self._sensor_key)
+
+
+class TierSensor(TariffValueSensor):
+    _sensor_key = "tier"
+    _attr_name = "当前阶梯"
+
+
+class MarginalPriceSensor(TariffValueSensor):
+    _sensor_key = "price"
+    _attr_name = "下一立方米起始单价"
+    _attr_native_unit_of_measurement = "元/m³"
+
+
+class RemainingSensor(TariffValueSensor):
+    _sensor_key = "remaining"
+    _attr_name = "当前阶梯剩余水量"
+    _attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
+
+
+class UnbilledSensor(TariffValueSensor):
+    _sensor_key = "unbilled"
+    _attr_name = "预计未出账水费"
+    _attr_native_unit_of_measurement = "CNY"
+    _attr_device_class = SensorDeviceClass.MONETARY
+
+
 class YearlyUsageSensor(JinanWaterBaseSensor):
     """汇总本年已有的完整日，并注明缺失天数。"""
 
@@ -281,6 +325,8 @@ class YearlyUsageSensor(JinanWaterBaseSensor):
 
     @property
     def native_value(self):
+        if "annual" in self.gs_data.get("tariff", {}):
+            return self.gs_data["tariff"]["annual"]
         days = self._year_days()
         return float(sum(days.values())) if days else None
 
@@ -432,6 +478,7 @@ class UsageDetailSensor(JinanWaterBaseSensor):
             date_val = item.get("date")
             if isinstance(date_val, str) and date_val.endswith(" 00"):
                 item["date"] = date_val[:-3]
+            item["cost"] = self.gs_data.get("daily_cost", {}).get(item["date"])
             graph_records.append(item)
 
         if not graph_records:

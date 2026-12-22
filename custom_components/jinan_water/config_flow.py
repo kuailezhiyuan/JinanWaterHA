@@ -25,29 +25,114 @@ Options Flow（选项流）是配置完成后的"修改设置"功能。
 """
 
 import json
+import logging
+import math
+import traceback
 import urllib.parse
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
-    DOMAIN,
-    NAME,
-    CONF_OPENID,
-    CONF_UNIONID,
-    CONF_USER_NAME,
-    CONF_PHONE_NUM,
-    CONF_SELECTED_GS,
-    APPLICATION_ID,
     API_BASE_URL,
     API_ENDPOINT,
+    APPLICATION_ID,
+    CONF_OPENID,
+    CONF_PHONE_NUM,
+    CONF_SELECTED_GS,
+    CONF_UNIONID,
+    CONF_USER_NAME,
+    DOMAIN,
+    NAME,
 )
+from .tariff import NAMES
+
+_LOGGER = logging.getLogger(__name__)
 
 
-class JinanWaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class TariffFlow:
+    """每户独立设置，所有步骤完成前不写入配置。"""
+
+    async def _start_tariffs(self, data):
+        self._pending = dict(data)
+        self._plans = dict(data.get("tariffs", {}))
+        self._accounts = iter(data[CONF_SELECTED_GS])
+        return await self._next_account()
+
+    async def _next_account(self):
+        self._gs = next(self._accounts, None)
+        if self._gs is not None:
+            return await self.async_step_tariff()
+        self._pending["tariffs"] = self._plans
+        return self._finish_tariffs()
+
+    async def async_step_tariff(self, user_input=None):
+        existing = self._plans.get(self._gs, [])
+        current = existing[-1] if existing else {"plan": "auto"}
+        errors = {}
+        if user_input is not None:
+            rule = dict(user_input)
+            plan = rule["plan"]
+            rule.setdefault("effective", "1900-01-01")
+            if any(
+                not math.isfinite(v) or v <= 0
+                for k, v in rule.items()
+                if k.startswith(("limit", "price"))
+            ):
+                errors["base"] = "invalid_number"
+            elif plan == "custom":
+                if (
+                    not all(
+                        k in rule
+                        for k in ("limit1", "limit2", "price1", "price2", "price3")
+                    )
+                    or rule["limit1"] >= rule["limit2"]
+                ):
+                    errors["base"] = "invalid_tiers"
+            elif plan == "flat" and "price1" not in rule:
+                errors["base"] = "missing_price"
+            if not errors:
+                if plan != "custom":
+                    rule = {
+                        k: v
+                        for k, v in rule.items()
+                        if k in ("plan", "effective")
+                        or (plan == "flat" and k == "price1")
+                    }
+                history = {r["effective"]: r for r in existing}
+                history[rule["effective"]] = rule
+                self._plans[self._gs] = [history[k] for k in sorted(history)]
+                return await self._next_account()
+
+        values = user_input or current
+        fields = {vol.Required("plan", default=values["plan"]): vol.In(NAMES)}
+        for field in ("effective", "limit1", "limit2", "price1", "price2", "price3"):
+            value = values.get(field)
+            key = (
+                vol.Optional(field, default=value)
+                if value is not None and value != "1900-01-01"
+                else vol.Optional(field)
+            )
+            fields[key] = (
+                selector.DateSelector()
+                if field == "effective"
+                else selector.NumberSelector(
+                    {"min": 0.0001, "step": "any", "mode": "box"}
+                )
+            )
+        return self.async_show_form(
+            step_id="tariff",
+            data_schema=vol.Schema(fields),
+            description_placeholders={"gs": str(self._gs)},
+            errors=errors,
+        )
+
+
+class JinanWaterConfigFlow(TariffFlow, config_entries.ConfigFlow, domain=DOMAIN):
     """
     济南水务配置流。
 
@@ -110,7 +195,12 @@ class JinanWaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # 这一步会验证用户输入的认证信息是否有效
             try:
                 self._bangding_list = await self._fetch_bangding_list()
-            except Exception:
+            except Exception as error:
+                _LOGGER.error(
+                    "获取水务户号失败 (%s)\n%s",
+                    type(error).__name__,
+                    "".join(traceback.format_tb(error.__traceback__)),
+                )
                 # API 调用失败，显示错误信息
                 errors["base"] = "api_connection_failed"
             else:
@@ -164,7 +254,6 @@ class JinanWaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # 选择完成，创建配置条目
                 # title 会显示在 HA 的集成列表中
                 # data 包含所有配置数据，会在 __init__.py 的 async_setup_entry 中使用
-                title = f"{NAME} ({self._phone_num})"
                 data = {
                     CONF_OPENID: self._openid,
                     CONF_UNIONID: self._unionid,
@@ -172,7 +261,7 @@ class JinanWaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_PHONE_NUM: self._phone_num,
                     CONF_SELECTED_GS: selected_gs,
                 }
-                return self.async_create_entry(title=title, data=data)
+                return await self._start_tariffs(data)
 
         # 构造户号选择选项
         # 格式: {户号值: "户名 - 地址"}，用于复选框的显示和值
@@ -195,6 +284,11 @@ class JinanWaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="select_gs",
             data_schema=data_schema,
             errors=errors,
+        )
+
+    def _finish_tariffs(self):
+        return self.async_create_entry(
+            title=f"{NAME} ({self._phone_num})", data=self._pending
         )
 
     async def _fetch_bangding_list(self):
@@ -263,7 +357,7 @@ class JinanWaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return JinanWaterOptionsFlow(config_entry)
 
 
-class JinanWaterOptionsFlow(config_entries.OptionsFlow):
+class JinanWaterOptionsFlow(TariffFlow, config_entries.OptionsFlow):
     """
     济南水务选项流。
 
@@ -292,7 +386,17 @@ class JinanWaterOptionsFlow(config_entries.OptionsFlow):
         # 临时存储第一步收集的数据，传给第二步使用
         self._temp_data = {}
 
+    def _finish_tariffs(self):
+        self.hass.config_entries.async_update_entry(self._entry, data=self._pending)
+        return self.async_create_entry(title="", data={})
+
     async def async_step_init(self, user_input=None):
+        return self.async_show_menu(step_id="init", menu_options=["pricing", "account"])
+
+    async def async_step_pricing(self, user_input=None):
+        return await self._start_tariffs(self._entry.data)
+
+    async def async_step_account(self, user_input=None):
         """
         选项流第一步：修改账号信息。
 
@@ -353,7 +457,12 @@ class JinanWaterOptionsFlow(config_entries.OptionsFlow):
                         self._bangding_list = []
                     else:
                         self._bangding_list = data
-            except Exception:
+            except Exception as error:
+                _LOGGER.error(
+                    "获取水务户号失败 (%s)\n%s",
+                    type(error).__name__,
+                    "".join(traceback.format_tb(error.__traceback__)),
+                )
                 errors["base"] = "api_connection_failed"
             else:
                 if not self._bangding_list:
@@ -365,15 +474,23 @@ class JinanWaterOptionsFlow(config_entries.OptionsFlow):
         current_data = self._entry.data
         schema = vol.Schema(
             {
-                vol.Required(CONF_OPENID, default=current_data.get(CONF_OPENID, "")): str,
-                vol.Required(CONF_UNIONID, default=current_data.get(CONF_UNIONID, "")): str,
-                vol.Required(CONF_USER_NAME, default=current_data.get(CONF_USER_NAME, "")): str,
-                vol.Required(CONF_PHONE_NUM, default=current_data.get(CONF_PHONE_NUM, "")): str,
+                vol.Required(
+                    CONF_OPENID, default=current_data.get(CONF_OPENID, "")
+                ): str,
+                vol.Required(
+                    CONF_UNIONID, default=current_data.get(CONF_UNIONID, "")
+                ): str,
+                vol.Required(
+                    CONF_USER_NAME, default=current_data.get(CONF_USER_NAME, "")
+                ): str,
+                vol.Required(
+                    CONF_PHONE_NUM, default=current_data.get(CONF_PHONE_NUM, "")
+                ): str,
             }
         )
 
         return self.async_show_form(
-            step_id="init",
+            step_id="account",
             data_schema=schema,
             errors=errors,
         )
@@ -395,20 +512,13 @@ class JinanWaterOptionsFlow(config_entries.OptionsFlow):
             if not selected_gs:
                 errors["base"] = "no_gs_selected"
             else:
-                # 更新配置条目的数据
-                # 将第一步的临时数据和第二步选择的户号合并后写入
-                self.hass.config_entries.async_update_entry(
-                    self._entry,
-                    data={
+                return await self._start_tariffs(
+                    {
                         **self._temp_data,
                         CONF_SELECTED_GS: selected_gs,
-                    },
+                        "tariffs": self._entry.data.get("tariffs", {}),
+                    }
                 )
-                # 重新加载集成，使新的账号信息（OpenID/手机号等）立即生效，无需手动重启
-                await self.hass.config_entries.async_reload(self._entry.entry_id)
-                # 选项流完成时调用 async_create_entry
-                # 注意：OptionsFlow 中 title 和 data 通常留空
-                return self.async_create_entry(title="", data={})
 
         # 构造户号选择选项（与 ConfigFlow 中相同）
         gs_options = {}
@@ -423,7 +533,9 @@ class JinanWaterOptionsFlow(config_entries.OptionsFlow):
 
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_SELECTED_GS, default=current_selected): cv.multi_select(gs_options),
+                vol.Required(
+                    CONF_SELECTED_GS, default=current_selected
+                ): cv.multi_select(gs_options),
             }
         )
 

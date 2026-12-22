@@ -65,6 +65,26 @@ def statistic_updates(days, rows):
 
 
 async def async_import_usage(hass, gs, days):
+    await _import_series(
+        hass,
+        f"{DOMAIN}:water_{gs}",
+        f"济南水务 {gs} 每日用水量",
+        days,
+        UnitOfVolume.CUBIC_METERS,
+        VolumeConverter.UNIT_CLASS,
+    )
+
+
+async def async_import_cost(hass, gs, costs):
+    days = {
+        date.fromisoformat(day): Decimal(str(value)) for day, value in costs.items()
+    }
+    await _import_series(
+        hass, f"{DOMAIN}:cost_{gs}", f"济南水务 {gs} 每日水费", days, "CNY", None
+    )
+
+
+async def _import_series(hass, statistic_id, name, days, unit, unit_class):
     """按户号更新独立的外部统计，不改变原有账期实体。"""
     if not days or "recorder" not in hass.config.components:
         return
@@ -79,7 +99,6 @@ async def async_import_usage(hass, gs, days):
         statistics_during_period,
     )
 
-    statistic_id = f"{DOMAIN}:water_{gs}"
     history = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
         hass,
@@ -96,12 +115,12 @@ async def async_import_usage(hass, gs, days):
     metadata = StatisticMetaData(
         source=DOMAIN,
         statistic_id=statistic_id,
-        name=f"济南水务 {gs} 每日用水量",
+        name=name,
         mean_type=StatisticMeanType.NONE,
         has_sum=True,
-        unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        unit_of_measurement=unit,
     )
     # HA 2025.8 的 Recorder 会把未知字段直接传给数据库模型。
     if "unit_class" in StatisticMetaData.__annotations__:
-        metadata["unit_class"] = VolumeConverter.UNIT_CLASS
+        metadata["unit_class"] = unit_class
     async_add_external_statistics(hass, metadata, updates)
