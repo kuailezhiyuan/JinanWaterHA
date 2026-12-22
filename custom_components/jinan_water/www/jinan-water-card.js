@@ -21,7 +21,7 @@
  * ```
  */
 
-const CARD_VERSION = "1.3.0";
+const CARD_VERSION = "1.3.1";
 const DOMAIN = "jinan_water";
 
 /* ============================================================================
@@ -687,8 +687,9 @@ class JinanWaterCard extends HTMLElement {
     const tariff = this._entity("tariff");
     const limits = tariff?.attributes?.limits;
     const label = escapeHtml(tariff?.state || "请确认水价方案");
+    const coverage = yearlyUsage === null ? "（暂无记录）" : tariff?.attributes?.complete ? "" : "（记录不全）";
     if (!limits?.length) {
-      return `<div class="section-head">${label} · 年累计 ${volume(yearlyUsage)} m³</div>`;
+      return `<div class="section-head">${label} · 年累计 ${volume(yearlyUsage)} m³${coverage}</div>`;
     }
     const tiers = [0, ...limits].map((from, i) => ({
       from, to: limits[i] ?? null, name: `第${i + 1}档 · ${money(tariff.attributes.prices[i])} 元`,
@@ -740,9 +741,7 @@ class JinanWaterCard extends HTMLElement {
     return `
       <div class="ladder-block">
         <div class="section-head">${ladderIcon(13)} ${label}
-          <span class="ladder-value"><b class="ladder-strong">年累计</b> ${yearlyUsage === null ? "--" : volume(value)} m³${
-            yearlyUsage === null ? "（暂无记录）" : tariff.attributes.annual == null ? "（记录不全）" : ""
-          }<span class="ladder-sep">|</span><span class="ladder-money">¥ ${money(yearAmount)}</span></span>
+          <span class="ladder-value"><b class="ladder-strong">年累计</b> ${yearlyUsage === null ? "--" : volume(value)} m³${coverage}<span class="ladder-sep">|</span><span class="ladder-money">¥ ${money(yearAmount)}</span></span>
         </div>
         <div class="ladder-band">
           ${tierBlocks}

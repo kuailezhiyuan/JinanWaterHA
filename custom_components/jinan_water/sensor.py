@@ -325,10 +325,7 @@ class YearlyUsageSensor(JinanWaterBaseSensor):
 
     @property
     def native_value(self):
-        if "annual" in self.gs_data.get("tariff", {}):
-            return self.gs_data["tariff"]["annual"]
-        days = self._year_days()
-        return float(sum(days.values())) if days else None
+        return self.gs_data.get("tariff", {}).get("annual")
 
     def _year_days(self):
         year = datetime.now(JINAN).year
@@ -340,6 +337,7 @@ class YearlyUsageSensor(JinanWaterBaseSensor):
         today = datetime.now(JINAN).date()
         count = len(self._year_days())
         return {
+            "complete": self.gs_data.get("tariff", {}).get("complete", False),
             "recorded_days": count,
             "missing_days": (today - today.replace(month=1, day=1)).days - count,
         }

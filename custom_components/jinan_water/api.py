@@ -175,15 +175,18 @@ class JinanWaterApi:
     async def fetch_invoice_list(self, gs):
         """获取单个户号的账单级数据（全部记录，供订单详情传感器使用）。
 
-        单户号失败不影响整体，返回空列表并打 warning。
+        失败返回 None，区分查询失败和成功获取空账单。
         """
         url = f"{API_BASE_URL}{API_ENDPOINT_FAPIAO}?GS={gs}"
         try:
             result = await self._call_api(url)
-            return result.get("data") or []
+            invoices = result.get("data")
+            if not isinstance(invoices, list):
+                raise UpdateFailed("账单接口未返回列表")
+            return invoices
         except Exception as error:
             self._record_failure("invoice_list", gs, error)
-            return []
+            return None
 
     async def fetch_yibiao_data(self, gs):
         """获取指定户号的实时仪表日用水数据。

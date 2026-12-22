@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .api import JinanWaterApi
 from .frontend import async_remove_card, async_setup_card
 from .history import DailyHistoryStore
-from .tariff import calculate
+from .tariff import calculate, plan_for
 from .water_statistics import JINAN, async_import_cost, async_import_usage, daily_usage
 from .const import (
     DOMAIN,
@@ -28,6 +28,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "button"]
+INVOICE_FIELDS = ("xzsl", "xzje", "zje", "qd", "zd", "r1", "xzrq", "sl", "nlsl", "mx")
 
 
 async def async_setup(hass: HomeAssistant, config):
@@ -107,6 +108,7 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
         self.api = JinanWaterApi(hass, entry)
         # 日用水历史本地持久化（接口只返回近 1 个月，更早的数据读本地历史）
         self.history = DailyHistoryStore(hass)
+        self._synced = {}
         # 最近一次成功同步的时间（UTC，带时区），供「上次同步时间」传感器读取。
         # 自行记录而不依赖 HA 内部属性（不同 HA 版本该属性所在位置不同）。
         self.last_sync_time = None
@@ -140,66 +142,61 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
                 if gs in selected_gs:
                     account_data[gs] = item
 
-            # 步骤 3: 获取每个户号的账单级数据（保留全部记录，供订单详情传感器使用）
-            # todo 发票接口返回的是多次结果，其中的 r1 代表本次统计的抄表日期
-            invoice_data = {}
-            for gs in selected_gs:
-                invoice_data[gs] = await self.api.fetch_invoice_list(gs)
-
-            # 步骤 4: 合并数据（现有账单级传感器仍使用第一条记录，保持原有行为）
-            # xzsl(sl)     usage        本期用水量
-            # xzje(zje)    current_fee  本期水费
-            # mx                        明细
-            # qd           meter_prev   上次表数
-            # zd           meter_curr   本次表数
-            # r1           meter_date   抄表日期
-            # xzrq         payment_date 缴费时间
-            INVOICE_FIELDS = ["xzsl", "xzje", "zje", "qd", "zd", "r1", "xzrq", "sl", "nlsl", "mx"]
-
+            today = dt_util.now(JINAN).date()
             merged_data = {}
             for gs in selected_gs:
-                merged = {}
-                if gs in account_data:
-                    merged.update(account_data[gs])
-                invoices = invoice_data.get(gs, [])
-                first_invoice = invoices[0] if invoices else {}
-                for key in INVOICE_FIELDS:
-                    if key in first_invoice:
-                        merged[key] = first_invoice[key]
-                merged_data[gs] = merged
+                account = account_data.get(gs, {})
+                merged = merged_data[gs] = dict(account)
+                invoices = await self.api.fetch_invoice_list(gs)
+                previous = (self.data or {}).get(gs, {})
+                if invoices is None:
+                    # 查询失败不能当成没有账单，否则会把已结算的水费改写为估算值。
+                    for key in (
+                        *INVOICE_FIELDS,
+                        ORDER_DETAIL_KEY,
+                        "tariff",
+                        "daily_cost",
+                    ):
+                        if key in previous:
+                            merged[key] = previous[key]
+                else:
+                    if invoices:
+                        merged.update(
+                            {
+                                k: invoices[0][k]
+                                for k in INVOICE_FIELDS
+                                if k in invoices[0]
+                            }
+                        )
+                    merged[ORDER_DETAIL_KEY] = self.api.transform_invoice_records(
+                        invoices
+                    )
 
-            # 步骤 5: 获取每个户号的实时仪表日用水数据（用水详情 / 昨日用水量传感器使用）
-            # 接口只返回近 1 个月，这里与本地持久化历史合并，得到累积的完整曲线
-            today = dt_util.now(JINAN).date()
-            for gs in selected_gs:
                 records = await self.api.fetch_yibiao_data(gs)
                 try:
                     records = await self.history.async_merge(gs, records)
-                except Exception as error:  # 持久化失败不应影响本次同步
-                    _LOGGER.exception("户号 %s 日用水历史合并失败: %s", gs, error)
-                    merged_data[gs][YIBIAO_DATA_KEY] = records
+                except Exception:
+                    _LOGGER.exception("户号 %s 日用水历史合并失败", gs)
+                    merged[YIBIAO_DATA_KEY] = records
                     continue
+                merged[YIBIAO_DATA_KEY] = records
                 days = daily_usage(records, today)
-                merged_data[gs]["daily_usage"] = days
+                merged["daily_usage"] = days
                 try:
-                    await async_import_usage(self.hass, gs, days)
+                    await async_import_usage(self.hass, gs, days, self._synced)
                 except Exception:
                     _LOGGER.exception("户号 %s 导入每日用水统计失败", gs)
-                merged_data[gs][YIBIAO_DATA_KEY] = records
-                rules = data.get("tariffs", {}).get(gs, [])
+                if invoices is None:
+                    continue
                 try:
-                    info, costs = calculate(account_data.get(gs, {}), invoice_data[gs], days, rules, today)
-                    merged_data[gs]["tariff"] = info
-                    merged_data[gs]["daily_cost"] = costs
-                    await async_import_cost(self.hass, gs, costs)
+                    info, costs = calculate(
+                        account, invoices, days, plan_for(data, gs, today), today
+                    )
+                    merged["tariff"] = info
+                    merged["daily_cost"] = costs
+                    await async_import_cost(self.hass, gs, costs, self._synced)
                 except Exception:
                     _LOGGER.exception("户号 %s 计算或导入水费失败", gs)
-
-            # 步骤 6: 订单详情（账单全量记录，筛选并重命名字段）
-            for gs in selected_gs:
-                records = invoice_data.get(gs, [])
-                order_list = self.api.transform_invoice_records(records)
-                merged_data.setdefault(gs, {})[ORDER_DETAIL_KEY] = order_list
 
             # 汇总本轮各接口调用结果，供「集成状态」诊断实体使用
             self.api_failures = list(self.api.failures)

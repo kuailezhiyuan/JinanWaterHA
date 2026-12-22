@@ -24,6 +24,7 @@ Options Flow（选项流）是配置完成后的"修改设置"功能。
 流程与 Config Flow 类似，但操作的是已有的 ConfigEntry。
 """
 
+from datetime import datetime
 import json
 import logging
 import math
@@ -49,7 +50,8 @@ from .const import (
     DOMAIN,
     NAME,
 )
-from .tariff import NAMES
+from .tariff import NAMES, plan_for
+from .water_statistics import JINAN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,7 +61,8 @@ class TariffFlow:
 
     async def _start_tariffs(self, data):
         self._pending = dict(data)
-        self._plans = dict(data.get("tariffs", {}))
+        today = datetime.now(JINAN).date()
+        self._plans = {gs: plan_for(data, gs, today) for gs in data[CONF_SELECTED_GS]}
         self._accounts = iter(data[CONF_SELECTED_GS])
         return await self._next_account()
 
@@ -71,62 +74,50 @@ class TariffFlow:
         return self._finish_tariffs()
 
     async def async_step_tariff(self, user_input=None):
-        existing = self._plans.get(self._gs, [])
-        current = existing[-1] if existing else {"plan": "auto"}
-        errors = {}
         if user_input is not None:
-            rule = dict(user_input)
-            plan = rule["plan"]
-            rule.setdefault("effective", "1900-01-01")
-            if any(
-                not math.isfinite(v) or v <= 0
-                for k, v in rule.items()
-                if k.startswith(("limit", "price"))
-            ):
-                errors["base"] = "invalid_number"
-            elif plan == "custom":
-                if (
-                    not all(
-                        k in rule
-                        for k in ("limit1", "limit2", "price1", "price2", "price3")
-                    )
-                    or rule["limit1"] >= rule["limit2"]
-                ):
-                    errors["base"] = "invalid_tiers"
-            elif plan == "flat" and "price1" not in rule:
-                errors["base"] = "missing_price"
-            if not errors:
-                if plan != "custom":
-                    rule = {
-                        k: v
-                        for k, v in rule.items()
-                        if k in ("plan", "effective")
-                        or (plan == "flat" and k == "price1")
-                    }
-                history = {r["effective"]: r for r in existing}
-                history[rule["effective"]] = rule
-                self._plans[self._gs] = [history[k] for k in sorted(history)]
-                return await self._next_account()
-
-        values = user_input or current
-        fields = {vol.Required("plan", default=values["plan"]): vol.In(NAMES)}
-        for field in ("effective", "limit1", "limit2", "price1", "price2", "price3"):
-            value = values.get(field)
-            key = (
-                vol.Optional(field, default=value)
-                if value is not None and value != "1900-01-01"
-                else vol.Optional(field)
-            )
-            fields[key] = (
-                selector.DateSelector()
-                if field == "effective"
-                else selector.NumberSelector(
-                    {"min": 0.0001, "step": "any", "mode": "box"}
-                )
-            )
+            self._plan = user_input["plan"]
+            if self._plan in ("custom", "flat"):
+                return await self.async_step_rates()
+            self._plans[self._gs] = {"plan": self._plan}
+            return await self._next_account()
+        current = self._plans[self._gs]["plan"]
         return self.async_show_form(
             step_id="tariff",
-            data_schema=vol.Schema(fields),
+            data_schema=vol.Schema(
+                {vol.Required("plan", default=current): vol.In(NAMES)}
+            ),
+            description_placeholders={"gs": str(self._gs)},
+        )
+
+    async def async_step_rates(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if any(not math.isfinite(v) or v <= 0 for v in user_input.values()):
+                errors["base"] = "invalid_number"
+            elif (
+                self._plan == "custom" and user_input["limit1"] >= user_input["limit2"]
+            ):
+                errors["base"] = "invalid_tiers"
+            else:
+                self._plans[self._gs] = {"plan": self._plan, **user_input}
+                return await self._next_account()
+
+        fields = (
+            ("price1",)
+            if self._plan == "flat"
+            else ("limit1", "limit2", "price1", "price2", "price3")
+        )
+        current = self._plans[self._gs]
+        values = user_input or (current if current["plan"] == self._plan else {})
+        number = selector.NumberSelector({"min": 0.0001, "step": "any", "mode": "box"})
+        return self.async_show_form(
+            step_id="rates",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(k, default=values.get(k, vol.UNDEFINED)): number
+                    for k in fields
+                }
+            ),
             description_placeholders={"gs": str(self._gs)},
             errors=errors,
         )

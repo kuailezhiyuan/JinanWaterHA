@@ -39,7 +39,7 @@ def statistic_updates(days, rows):
     previous = Decimal(0)
     usage = {}
     existing = {}
-    for row in rows:
+    for row in sorted(rows, key=lambda row: row["start"]):
         start = datetime.fromtimestamp(row["start"], UTC)
         total = Decimal(str(row["sum"]))
         usage[start] = total - previous
@@ -53,7 +53,7 @@ def statistic_updates(days, rows):
 
     # 在首个用水日前建立基线，让第一天也能计算差值。
     first = min(usage)
-    if first not in existing or usage[first] != 0:
+    if not existing or first == datetime.combine(min(days), time(23), JINAN):
         usage[first - timedelta(days=1)] = Decimal(0)
     total = Decimal(0)
     updates = []
@@ -64,7 +64,7 @@ def statistic_updates(days, rows):
     return updates
 
 
-async def async_import_usage(hass, gs, days):
+async def async_import_usage(hass, gs, days, synced):
     await _import_series(
         hass,
         f"{DOMAIN}:water_{gs}",
@@ -72,21 +72,32 @@ async def async_import_usage(hass, gs, days):
         days,
         UnitOfVolume.CUBIC_METERS,
         VolumeConverter.UNIT_CLASS,
+        synced,
     )
 
 
-async def async_import_cost(hass, gs, costs):
+async def async_import_cost(hass, gs, costs, synced):
     days = {
         date.fromisoformat(day): Decimal(str(value)) for day, value in costs.items()
     }
     await _import_series(
-        hass, f"{DOMAIN}:cost_{gs}", f"济南水务 {gs} 每日水费", days, "CNY", None
+        hass,
+        f"{DOMAIN}:cost_{gs}",
+        f"济南水务 {gs} 每日水费",
+        days,
+        "CNY",
+        None,
+        synced,
     )
 
 
-async def _import_series(hass, statistic_id, name, days, unit, unit_class):
+async def _import_series(hass, statistic_id, name, days, unit, unit_class, synced):
     """按户号更新独立的外部统计，不改变原有账期实体。"""
     if not days or "recorder" not in hass.config.components:
+        return
+    prior = synced.get(statistic_id, {})
+    changed = {day: value for day, value in days.items() if prior.get(day) != value}
+    if not changed:
         return
     # 未启用 Recorder 时不加载其可选数据库依赖。
     from homeassistant.components.recorder import get_instance
@@ -96,21 +107,17 @@ async def _import_series(hass, statistic_id, name, days, unit, unit_class):
     )
     from homeassistant.components.recorder.statistics import (
         async_add_external_statistics,
-        statistics_during_period,
+        get_last_statistics,
     )
 
+    # 每天最多一条，额外读取变更前的累计值作为起点。
+    count = (datetime.now(JINAN).date() - min(changed)).days + 2
     history = await get_instance(hass).async_add_executor_job(
-        statistics_during_period,
-        hass,
-        datetime(1970, 1, 1, tzinfo=UTC),
-        None,
-        {statistic_id},
-        "hour",
-        None,
-        {"sum"},
+        get_last_statistics, hass, count, statistic_id, False, {"sum"}
     )
-    updates = statistic_updates(days, history.get(statistic_id, []))
+    updates = statistic_updates(changed, history.get(statistic_id, []))
     if not updates:
+        synced[statistic_id] = days
         return
     metadata = StatisticMetaData(
         source=DOMAIN,
@@ -124,3 +131,4 @@ async def _import_series(hass, statistic_id, name, days, unit, unit_class):
     if "unit_class" in StatisticMetaData.__annotations__:
         metadata["unit_class"] = unit_class
     async_add_external_statistics(hass, metadata, updates)
+    synced[statistic_id] = days

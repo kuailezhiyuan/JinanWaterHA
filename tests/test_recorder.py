@@ -34,14 +34,16 @@ async def run(path):
     try:
         await h.async_start()
         r = get_instance(h)
+        synced = {}
         for i in [1, 1, 2]:
             await async_import_usage(
                 h,
                 "123",
                 {date(2026, 1, 1): Decimal(i), date(2026, 1, 2): Decimal("0.45")},
+                synced,
             )
             await async_import_cost(
-                h, "123", {"2026-01-01": i * 4.2, "2026-01-02": 1.89}
+                h, "123", {"2026-01-01": i * 4.2, "2026-01-02": 1.89}, synced
             )
             await h.async_add_executor_job(r.block_till_done)
             data = await r.async_add_executor_job(

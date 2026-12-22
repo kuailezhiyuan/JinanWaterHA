@@ -43,38 +43,27 @@ PRESETS = {
 }
 
 
-def detect(account, bills):
-    """只在居民阶梯标志与已知首档价格一致时推荐方案。"""
+def plan_for(data, gs, today):
+    """读取每户方案，旧版日期列表只取已生效的最后一项。"""
+    rule = data.get("tariffs", {}).get(gs, {"plan": "auto"})
+    if isinstance(rule, list):
+        rule = next(
+            (r for r in reversed(rule) if r["effective"] <= today.isoformat()),
+            {"plan": "auto"},
+        )
+        return {k: v for k, v in rule.items() if k != "effective"}
+    return rule
+
+
+def detect(account):
+    """只识别正常人口基数、首档单价唯一匹配的阶梯户。"""
     if account.get("jtbz") is not True or account.get("sljs") not in (4, "4"):
         return None
     if account.get("dj") is None:
         return None
     price = D(str(account["dj"]))
-    candidates = [key for key, rate in PRESETS.items() if rate.prices[0] == price]
-    if len(candidates) != 1:
-        return None
-    key = candidates[0]
-    # 已跨档的完整结算年度能核对首档额度。多人口等特殊情形交给用户确认。
-    for _, entries in groupby(bills, key=lambda b: b["r1"][:4]):
-        items = list(entries)
-        if any(
-            b.get("jtbz") is False or b.get("sljs") not in (None, 0, 4) for b in items
-        ):
-            return None
-        details = [x for b in items for x in b.get("mx") or []]
-        if any(
-            b.get("dj") is not None and D(str(b["dj"])) not in PRESETS[key].prices
-            for b in items
-            if b["r1"][:4] >= "2026"
-        ):
-            return None
-        if any(x["xmmc"] == "二阶基本水费" for x in details):
-            first = sum(
-                D(str(x["xmsl"])) for x in details if x["xmmc"] == "一阶基本水费"
-            )
-            if first != PRESETS[key].limits[0]:
-                return None
-    return key
+    matches = [key for key, rate in PRESETS.items() if rate.prices[0] == price]
+    return matches[0] if len(matches) == 1 else None
 
 
 def rate_for(rule, day):
@@ -115,7 +104,7 @@ def bill_rate(bill):
     return Rate(tuple(limits[:-1]), tuple(prices))
 
 
-def calculate(account, invoices, days, rules, today):
+def calculate(account, invoices, days, rule, today):
     """账单按抄表日归属；从账期末向前匹配连续日记录，避免重复计算。"""
     bills = sorted(
         (
@@ -125,19 +114,10 @@ def calculate(account, invoices, days, rules, today):
         ),
         key=lambda b: b["r1"],
     )
-    automatic = detect(account, bills)
-
-    def resolve(day):
-        rule = next(
-            (r for r in reversed(rules) if r["effective"] <= day.isoformat()),
-            {"plan": "auto"},
-        )
-        if rule["plan"] == "auto":
-            return {"plan": automatic} if automatic else None
-        return rule
-
-    current = resolve(today)
-    info = {"plan": NAMES[current["plan"]] if current else "请确认水价方案"}
+    if rule["plan"] == "auto":
+        key = detect(account)
+        rule = {"plan": key} if key else None
+    info = {"plan": NAMES[rule["plan"]] if rule else "请确认水价方案"}
     costs = {}
     previous = None
     billed = {}
@@ -162,33 +142,31 @@ def calculate(account, invoices, days, rules, today):
             cursor -= DAY
         previous = end
 
-    # 每个日历年独立累进。缺少日记录时，只有固定单价还能可靠计算。
-    unbilled_days = [d for d in sorted(days) if previous is None or d > previous]
-    used = billed.get(today.year, D(0))
-    cursor = (
-        previous + DAY
-        if previous and previous.year == today.year
-        else date(today.year, 1, 1)
-    )
-    for year, dates in groupby(unbilled_days, key=lambda d: d.year):
-        year_total = billed.get(year, D(0))
-        expected = (
-            previous + DAY if previous and previous.year == year else date(year, 1, 1)
-        )
-        for day in dates:
-            amount = days[day]
-            rule = resolve(day)
-            if rule and (day == expected or rule["plan"] == "flat"):
-                costs[day] = rate_for(rule, day).charge(year_total, amount)
-            if day == expected:
-                year_total += amount
-                expected += DAY
-        if year == today.year:
-            used, cursor = year_total, expected
-
-    complete = cursor == today
-    if current:
-        rate = rate_for(current, today)
+    # 缺日时仍保留所有已知用量，只暂停依赖完整累计量的阶梯估算。
+    unbilled_days = sorted(d for d in days if previous is None or d > previous)
+    first = date(today.year, 1, 1)
+    start = max(first, previous + DAY) if previous else first
+    known = [d for d in unbilled_days if d >= first]
+    used = billed.get(today.year, D(0)) + sum(days[d] for d in known)
+    complete = len(known) == (today - start).days
+    info["complete"] = complete
+    if known or today.year in billed or complete:
+        info["annual"] = float(used)
+    if rule:
+        for year, dates in groupby(unbilled_days, key=lambda d: d.year):
+            year_total = billed.get(year, D(0))
+            expected = (
+                previous + DAY
+                if previous and previous.year == year
+                else date(year, 1, 1)
+            )
+            for day in dates:
+                if day != expected and rule["plan"] != "flat":
+                    break
+                costs[day] = rate_for(rule, day).charge(year_total, days[day])
+                year_total += days[day]
+                expected = day + DAY
+        rate = rate_for(rule, today)
         info.update(
             limits=list(map(float, rate.limits)), prices=list(map(float, rate.prices))
         )
@@ -199,11 +177,9 @@ def calculate(account, invoices, days, rules, today):
                 info["tier"] = index + 1
                 if index < len(rate.limits):
                     info["remaining"] = float(rate.limits[index] - used)
-    if complete:
-        info["annual"] = float(used)
         if (
-            current
-            and all(day in costs for day in unbilled_days)
+            complete
+            and all(d in costs for d in unbilled_days)
             and (previous is None or len(unbilled_days) == (today - previous).days - 1)
         ):
             info["unbilled"] = float(sum(costs[d] for d in unbilled_days))
