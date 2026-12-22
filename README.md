@@ -1,5 +1,13 @@
+![济南水务小程序图标](https://raw.githubusercontent.com/kuailezhiyuan/JinanWaterHA/main/custom_components/jinan_water/brand/icon.png)
+
 # 济南水务（JinanWater）
-![济南水务](custom_components/jinan_water/brand/logo.png)
+
+在 Home Assistant 里查看济南水务的每日用水量和水费，按户号接入能源面板。支持一户或多户，无需另装前端卡片。
+
+- **能源面板**　按天查看用水和费用，已出账部分按账单核算，未出账部分按阶梯水价估算。
+- **阶梯水价**　支持济南城区、长清区和起步区农村等预设，也可自定义。可用当前阶梯和剩余水量设置提醒。
+- **用水日历**　按月查看每天的用量和费用，在曲线图上查看表读数。补算的日期会标注「估算」。
+- **历史补录**　每天北京时间 08:00 和 20:00 同步，重启后自动回查水务端可提供的历史记录，最多 730 天。
 
 原项目由 [mingyue5826](https://github.com/mingyue5826/JinanWaterHA) 开发，本分支由 [kuailezhiyuan](https://github.com/kuailezhiyuan/JinanWaterHA) 维护。
 
