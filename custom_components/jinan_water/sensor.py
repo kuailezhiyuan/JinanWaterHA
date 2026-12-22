@@ -27,6 +27,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         PenaltyFeeSensor,
         UsageSensor,
         YearlyUsageSensor,
+        BilledCostSensor,
+        UnbilledUsageSensor,
         TariffSensor,
         TierSensor,
         MarginalPriceSensor,
@@ -217,10 +219,8 @@ class UnbilledSensor(TariffValueSensor):
 
 
 class YearlyUsageSensor(JinanWaterBaseSensor):
-    """汇总本年已有的完整日，并注明缺失天数。"""
-
     _sensor_key = "yearly_usage"
-    _attr_name = "年累计用水量"
+    _attr_name = "本年已出账用水量"
     _attr_icon = "mdi:chart-areaspline"
     _attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
 
@@ -228,23 +228,18 @@ class YearlyUsageSensor(JinanWaterBaseSensor):
     def native_value(self):
         return self.gs_data.get("tariff", {}).get("annual")
 
-    def _year_days(self):
-        year = datetime.now(JINAN).year
-        return {
-            day: amount
-            for day, amount in self.gs_data.get("daily_usage", {}).items()
-            if day.year == year
-        }
 
-    @property
-    def extra_state_attributes(self):
-        today = datetime.now(JINAN).date()
-        count = len(self._year_days())
-        return {
-            "complete": self.gs_data.get("tariff", {}).get("complete", False),
-            "recorded_days": count,
-            "missing_days": (today - today.replace(month=1, day=1)).days - count,
-        }
+class BilledCostSensor(TariffValueSensor):
+    _sensor_key = "billed_cost"
+    _attr_name = "本年已出账水费"
+    _attr_native_unit_of_measurement = "CNY"
+    _attr_device_class = SensorDeviceClass.MONETARY
+
+
+class UnbilledUsageSensor(TariffValueSensor):
+    _sensor_key = "unbilled_usage"
+    _attr_name = "本期未出账用水量"
+    _attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
 
 
 class CurrentFeeSensor(JinanWaterBaseSensor):

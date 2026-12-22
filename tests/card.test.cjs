@@ -22,7 +22,7 @@ test("use backend water costs and regional limits", () => {
   assert.match(card._renderLadder(180), /180-360/);
   assert.doesNotMatch(card._renderLadder(180), /记录不全/);
   card._hass.states["sensor.jinan_water_tariff_123"].attributes.complete = false;
-  assert.match(card._renderLadder(180), /记录不全/);
+  assert.match(card._renderMain(), /日记录不全/);
   assert.match(card._renderCalendarPanel(), /10\.00/);
   assert.doesNotMatch(card._renderDayChartPanel(), /NaN|198\.00/);
   assert.doesNotMatch(card._renderCalendarPanel(), /1 · 估算/);
@@ -40,10 +40,10 @@ test("separate reading dates, settled and pending amounts and blended price", ()
   const states = {};
   for (const [key, state] of Object.entries({
     latest_meter_date: "2026-12-21", order_meter_date: "2026-12-06",
-    usage: "31", current_fee: "168", yearly_usage: "115",
+    usage: "31", current_fee: "168", yearly_usage: "107",
   })) states["sensor.jinan_water_"+key+"_123"] = {state};
   states["sensor.jinan_water_tariff_123"] = {state:"济南城区居民",
-    attributes:{ complete:true, billed_cost:449.4, unbilled:33.6 }};
+    attributes:{ complete:true, billing_year:2026, remaining:37, next_month:"2027-02", unbilled_start:"2026-12-07", unbilled_usage:8, billed_cost:449.4, unbilled:33.6 }};
   states["sensor.jinan_water_order_detail_123"] = {attributes:{graph:[
     {id:"1",read_date:"2026-12-06",used_current:31,total_amount:168,unpaid:true},
   ]}};
@@ -51,8 +51,10 @@ test("separate reading dates, settled and pending amounts and blended price", ()
   const main = card._renderMain();
   assert.match(main,/抄表日期 2026-12-06/);
   assert.match(main,/数据日期 2026-12-21/);
-  assert.match(main,/本年已出账 ¥ 449\.40/);
-  assert.match(main,/预计未出账 ¥ 33\.60/);
+  assert.match(main,/2026 年账单[\s\S]*已出账 107 m³[\s\S]*¥ 449\.40/);
+  assert.match(main,/本期未出账[\s\S]*8 m³[\s\S]*预计水费 ¥ 33\.60/);
+  assert.match(main,/预计 2027-02 出账/);
+  assert.match(main,/本档剩余 37 m³/);
   assert.match(card._renderOrdersPanel(),/5\.42 元\/m³/);
 });
 

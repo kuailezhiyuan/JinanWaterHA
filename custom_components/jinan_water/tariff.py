@@ -104,7 +104,7 @@ def settled_bills(invoices, today):
             (date.fromisoformat(b["r1"][:10]), b)
             for b in invoices
             if b.get("r1")
-            and b["r1"][:10] < today.isoformat()
+            and b["r1"][:10] <= today.isoformat()
             and b.get("sl") is not None
             and b.get("zje") is not None
         ),
@@ -124,7 +124,7 @@ def estimate_usage(invoices, records, days, today):
     readings = {r["date"]: r.get("ZhiDu") for r in records}
     estimates = {}
     for (start, _), (end, bill) in pairwise(settled_bills(invoices, today)):
-        if start < today - MAX_HISTORY_DAYS * DAY:
+        if end == today or start < today - MAX_HISTORY_DAYS * DAY:
             continue
         period = [start + i * DAY for i in range(1, (end - start).days + 1)]
         missing = [d for d in period if d not in days]
@@ -163,21 +163,40 @@ def estimate_usage(invoices, records, days, today):
     return estimates
 
 
+def _billing_month(end, bill):
+    month = bill.get("smDate")
+    return date.fromisoformat(month[:7] + "-01") if month else end.replace(day=1)
+
+
+def _next_month(months):
+    """最近三个账单月的间隔一致时，才预测下一期。"""
+    if len(months) < 3:
+        return None
+    a, b, c = [m.year * 12 + m.month - 1 for m in months[-3:]]
+    if c - b != b - a or c <= b:
+        return None
+    year, month = divmod(c + (c - b), 12)
+    return date(year, month + 1, 1)
+
+
 def calculate(account, invoices, days, rule, today):
-    """账单按抄表日归属；从账期末向前匹配连续日记录，避免重复计算。"""
+    """按账单月归属阶梯，按实际用水日向能源面板分配费用。"""
     if rule["plan"] == "auto":
         key = detect(account)
         rule = {"plan": key} if key else None
     info = {"plan": NAMES[rule["plan"]] if rule else "请确认水价方案"}
     costs = {}
     previous = None
+    months = []
     billed = {}
     billed_cost = D(0)
     for end, bill in settled_bills(invoices, today):
-        if end.year == today.year:
+        month = _billing_month(end, bill)
+        months.append(month)
+        if month.year == today.year:
             billed_cost += D(str(bill["zje"]))
         quantity = D(str(bill["sl"]))
-        billed[end.year] = billed.get(end.year, D(0)) + quantity
+        billed[month.year] = billed.get(month.year, D(0)) + quantity
         rate = bill_rate(bill)
         cursor = end
         remaining = quantity
@@ -197,46 +216,49 @@ def calculate(account, invoices, days, rule, today):
             cursor -= DAY
         previous = end
 
-    # 缺日时仍保留所有已知用量，只暂停依赖完整累计量的阶梯估算。
-    unbilled_days = sorted(d for d in days if previous is None or d > previous)
-    first = date(today.year, 1, 1)
-    start = max(first, previous + DAY) if previous else first
-    known = [d for d in unbilled_days if d >= first]
-    used = billed.get(today.year, D(0)) + sum(days[d] for d in known)
-    complete = len(known) == (today - start).days
-    info["billed_cost"] = float(billed_cost)
+    used = billed.get(today.year, D(0))
+    info.update(
+        billing_year=today.year, annual=float(used), billed_cost=float(billed_cost)
+    )
+    next_month = _next_month(months)
+    if next_month and next_month >= today.replace(day=1):
+        info["next_month"] = next_month.isoformat()[:7]
+    else:
+        next_month = None
+
+    # 未出账只用于预测，不能提前消耗已出账阶梯额度。
+    start = previous + DAY if previous else date(today.year, 1, 1)
+    pending = sorted(d for d in days if d >= start)
+    complete = len(pending) == max(0, (today - start).days)
     info["complete"] = complete
-    if known or today.year in billed or complete:
-        info["annual"] = float(used)
+    if previous and start <= today:
+        info["unbilled_start"] = start.isoformat()
+    if complete:
+        info["unbilled_usage"] = float(sum(days[d] for d in pending))
+
     if rule:
-        for year, dates in groupby(unbilled_days, key=lambda d: d.year):
-            year_total = billed.get(year, D(0))
-            expected = (
-                previous + DAY
-                if previous and previous.year == year
-                else date(year, 1, 1)
-            )
-            for day in dates:
-                if day != expected and rule["plan"] != "flat":
-                    break
-                costs[day] = rate_for(rule, day).charge(year_total, days[day])
-                year_total += days[day]
-                expected = day + DAY
         rate = rate_for(rule, today)
+        index = sum(used >= limit for limit in rate.limits)
         info.update(
-            limits=list(map(float, rate.limits)), prices=list(map(float, rate.prices))
+            limits=list(map(float, rate.limits)),
+            prices=list(map(float, rate.prices)),
+            price=float(rate.prices[index]),
         )
-        if complete or not rate.limits:
-            index = sum(used >= limit for limit in rate.limits)
-            info["price"] = float(rate.prices[index])
-            if rate.limits:
-                info["tier"] = index + 1
-                if index < len(rate.limits):
-                    info["remaining"] = float(rate.limits[index] - used)
-        if (
-            complete
-            and all(d in costs for d in unbilled_days)
-            and (previous is None or len(unbilled_days) == (today - previous).days - 1)
-        ):
-            info["unbilled"] = float(sum(costs[d] for d in unbilled_days))
+        if rate.limits:
+            info["tier"] = index + 1
+            if index < len(rate.limits):
+                info["remaining"] = float(rate.limits[index] - used)
+
+        # 跨年账期从预计出账年的第一档开始，最终以实际账单覆盖。
+        estimate_rate = rate_for(rule, next_month or today)
+        running = billed.get((next_month or today).year, D(0))
+        expected = start
+        for day in pending:
+            if day != expected and estimate_rate.limits:
+                break
+            costs[day] = estimate_rate.charge(running, days[day])
+            running += days[day]
+            expected = day + DAY
+        if complete:
+            info["unbilled"] = float(sum(costs[d] for d in pending))
     return info, {d.isoformat(): float(v) for d, v in costs.items()}

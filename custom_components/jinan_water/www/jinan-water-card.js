@@ -15,7 +15,7 @@
  * ```
  */
 
-const CARD_VERSION = "1.4.1";
+const CARD_VERSION = "1.5.0";
 const DOMAIN = "jinan_water";
 
 const ENTITY_KEYS = [
@@ -490,6 +490,10 @@ class JinanWaterCard extends HTMLElement {
 
     const orders = this._orders();
     const previousOrder = orders[1] || null;
+    const current = orders[0];
+    const tariff = this._entity("tariff")?.attributes;
+    const start = tariff?.unbilled_start;
+    const next = tariff?.next_month;
     const yearlyUsage = this._num("yearly_usage");
 
     let delta = "";
@@ -525,16 +529,28 @@ class JinanWaterCard extends HTMLElement {
           </div>`}
 
         <div class="usage-card">
-          <div class="section-head">${icon("water", 14)} 最近账单
+          <div class="section-head">${icon("water", 14)} 本期未出账
+            <span class="section-sub">${start ? escapeHtml(start) + " 起" : ""}</span>
+          </div>
+          <div class="bill-summary">
+            <strong>${volume(tariff?.unbilled_usage, 3)} m³</strong>
+            <span>预计水费 ¥ ${money(tariff?.unbilled)}</span>
+          </div>
+          ${next || tariff?.complete === false ? `<div class="period-note">${next ? "预计 " + escapeHtml(next) + " 出账" : ""}${tariff?.complete === false ? " 日记录不全" : ""}</div>` : ""}
+        </div>
+        <div class="usage-card">
+          <div class="section-head">最近账单 ${current ? escapeHtml(current.billMonth) : ""}
             <span class="section-sub">抄表日期 ${escapeHtml(billDate)}</span>
           </div>
           <div class="usage-body">
             <div class="usage-left">
               <div class="usage-value">${usage === null ? "--" : volume(usage)}<small> m³</small></div>
               <div class="usage-cost">¥ ${money(currentFee)}</div>
+              ${current ? `<div class="period-note">${current.unpaid ? "未缴费" : "已缴费"}</div>` : ""}
               ${delta}
             </div>
             <div class="usage-spark" data-action="spark-click" title="点击查看该日用水详情">
+              <div class="period-note">近 30 日用水</div>
               ${this._renderSparkline(recent)}
             </div>
           </div>
@@ -630,15 +646,17 @@ class JinanWaterCard extends HTMLElement {
     const tariff = this._entity("tariff");
     const limits = tariff?.attributes?.limits;
     const label = escapeHtml(tariff?.state || "请确认水价方案");
-    const coverage = yearlyUsage === null ? "（暂无记录）" : tariff?.attributes?.complete ? "" : "（记录不全）";
+    const year = tariff?.attributes?.billing_year;
+    const remaining = tariff?.attributes?.remaining;
     const summary = `
       <div class="section-head">${ladderIcon(13)} ${label}
-        <span class="ladder-value">年累计 ${volume(yearlyUsage)} m³${coverage}</span>
+        <span class="ladder-value">${year ? escapeHtml(year) + " 年账单" : ""}</span>
       </div>
       <div class="bill-summary">
-        <span>本年已出账 ¥ ${money(tariff?.attributes?.billed_cost)}</span>
-        <span>预计未出账 ¥ ${money(tariff?.attributes?.unbilled)}</span>
-      </div>`;
+        <strong>已出账 ${volume(yearlyUsage, 3)} m³</strong>
+        <span>¥ ${money(tariff?.attributes?.billed_cost)}</span>
+      </div>
+      ${remaining != null ? `<div class="period-note">本档剩余 ${volume(remaining, 3)} m³</div>` : ""}`;
     if (!limits?.length) return summary;
     const tiers = [0, ...limits].map((from, i) => ({
       from, to: limits[i] ?? null, name: `第${i + 1}档 · ${money(tariff.attributes.prices[i])} 元`,
@@ -692,7 +710,7 @@ class JinanWaterCard extends HTMLElement {
         ${summary}
         <div class="ladder-band">
           ${tierBlocks}
-          <div class="ladder-bolt" style="left:${indicatorLeft.toFixed(1)}%" title="年累计用水所处位置">
+          <div class="ladder-bolt" style="left:${indicatorLeft.toFixed(1)}%" title="本年已出账用水所处位置">
             ${icon("bolt", 15)}
           </div>
         </div>
@@ -1098,6 +1116,7 @@ const STYLES = `
   /* ---------- 年用水阶梯（2 行：连续色块进度条 + 区间） ---------- */
   .ladder-block { margin-top: 12px; }
   .ladder-value { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--secondary-text-color, #8a8a8e); white-space: nowrap; }
+  .period-note { font-size: 11px; color: var(--secondary-text-color, #687785); }
   .bill-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 12px; margin: 6px 0; }
   .ladder-band { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
   .ladder-tier {

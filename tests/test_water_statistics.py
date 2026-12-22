@@ -6,7 +6,11 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.jinan_water import water_statistics as water
 from custom_components.jinan_water.api import JinanWaterApi
-from custom_components.jinan_water.sensor import YearlyUsageSensor
+from custom_components.jinan_water.sensor import (
+    YearlyUsageSensor,
+    BilledCostSensor,
+    UnbilledUsageSensor,
+)
 
 
 def rows(points):
@@ -57,24 +61,17 @@ def test_gap_correction_and_rolling_window():
     )
 
 
-def test_yearly_coverage():
-    sensor = object.__new__(YearlyUsageSensor)
-    sensor._gs = "1"
-    data = {}
-    sensor.coordinator = SimpleNamespace(data={"1": {"daily_usage": data}})
-    with patch("custom_components.jinan_water.sensor.datetime") as clock:
-        clock.now.return_value = datetime(2026, 1, 4, tzinfo=water.JINAN)
-        assert sensor.native_value is None
-        data.update({date(2025, 12, 31): Decimal(5), date(2026, 1, 2): Decimal(0)})
-        assert sensor.native_value is None
-        data[date(2026, 1, 3)] = Decimal("0.45")
-        sensor.gs_data["tariff"] = {"annual": 107.45, "complete": False}
-        assert sensor.native_value == 107.45
-        assert sensor.extra_state_attributes == {
-            "complete": False,
-            "recorded_days": 2,
-            "missing_days": 1,
-        }
+def test_billing_sensors():
+    tariff = {"annual": 107, "billed_cost": 449.4, "unbilled_usage": 8}
+    for cls, value in [
+        (YearlyUsageSensor, 107),
+        (BilledCostSensor, 449.4),
+        (UnbilledUsageSensor, 8),
+    ]:
+        sensor = object.__new__(cls)
+        sensor._gs = "1"
+        sensor.coordinator = SimpleNamespace(data={"1": {"tariff": tariff}})
+        assert sensor.native_value == value
 
 
 def test_external_statistics_per_account():

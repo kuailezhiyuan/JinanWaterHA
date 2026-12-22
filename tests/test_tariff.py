@@ -66,7 +66,8 @@ def test_crossing_multiple_limits_and_year():
     }
     info, costs = calculate({}, [], {date(2026, 1, 1): D(5)}, rule, date(2026, 1, 2))
     assert costs == {"2026-01-01": 10}
-    assert info["tier"] == 3 and "remaining" not in info
+    assert info["tier"] == 1 and info["remaining"] == 2
+    assert info["annual"] == 0 and info["unbilled_usage"] == 5
 
 
 def test_settled_and_unbilled_are_disjoint():
@@ -82,7 +83,7 @@ def test_settled_and_unbilled_are_disjoint():
     days = {date(2026, 1, i): D(v) for i, v in enumerate((2, 3, 1), 1)}
     info, costs = calculate({}, [bill], days, CITY, date(2026, 1, 4))
     assert costs == {"2026-01-01": 8.4, "2026-01-02": 16.1, "2026-01-03": 4.2}
-    assert info["annual"] == 6 and info["remaining"] == 138 and info["unbilled"] == 4.2
+    assert info["annual"] == 5 and info["remaining"] == 139 and info["unbilled"] == 4.2
 
 
 def test_gap_and_flat():
@@ -128,17 +129,19 @@ def test_year_boundary_and_tariff_change():
     days = {date(2025, 12, 31): D(1), date(2026, 1, 1): D(1)}
     bill = {"r1": "2025-12-30", "sl": 144, "zje": 604.8}
     info, costs = calculate(ACCOUNT, [bill], days, AUTO, date(2026, 1, 2))
-    assert costs == {"2025-12-31": 5.6, "2026-01-01": 4.2}
-    assert info["annual"] == 1 and info["unbilled"] == 9.8
+    assert costs == {"2025-12-31": 4.2, "2026-01-01": 4.2}
+    assert info["annual"] == 0 and info["unbilled"] == 8.4
+    assert "next_month" not in info and info["unbilled_usage"] == 2
 
 
 def test_late_reading_preserves_billed_usage():
     bill = {"r1": "2026-12-06", "sl": 107, "zje": 449.4}
     days = {date(2026, 12, 7): D(7), date(2026, 12, 9): D(1)}
     info, costs = calculate(ACCOUNT, [bill], days, AUTO, date(2026, 12, 10))
-    assert info["annual"] == 115
+    assert info["annual"] == 107
     assert not info["complete"]
-    assert "unbilled" not in info and "tier" not in info
+    assert "unbilled" not in info and "unbilled_usage" not in info
+    assert info["tier"] == 1 and info["remaining"] == 37
     assert "2026-12-09" not in costs
 
 
@@ -187,3 +190,31 @@ def test_gap_with_no_readings_and_rounding():
     assert not estimate_usage(bills, [], {}, today)
     assert not estimate_usage(bills[1:], [], days, today)
     assert not estimate_usage(bills, [], {date(2026, 1, 4): D(3)}, today)
+
+
+def test_billing_year_and_pending_period():
+    bills = [
+        {"r1": f"2026-{month:02}-06", "sl": amount, "zje": amount * D("4.2")}
+        for month, amount in zip(range(2, 13, 2), [30, 25, 3, 2, 20, 27])
+    ]
+    days = {date(2026, 12, d): D(d % 2) for d in range(7, 22)}
+    info, _ = calculate(ACCOUNT, bills, days, AUTO, date(2026, 12, 22))
+    assert info["annual"] == 107 and info["billed_cost"] == 449.4
+    assert info["remaining"] == 37 and info["next_month"] == "2027-02"
+    assert info["unbilled_start"] == "2026-12-07"
+    assert info["unbilled_usage"] == 8 and info["unbilled"] == 33.6
+
+
+def test_bill_month_controls_tier_reset():
+    bills = [
+        {"r1": f"2025-{month:02}-29", "sl": 48, "zje": 201.6} for month in (8, 10, 12)
+    ]
+    days = {date(2025, 12, 30): D(1)}
+    info, costs = calculate(ACCOUNT, bills, days, AUTO, date(2025, 12, 31))
+    assert info["tier"] == 2 and info["unbilled_usage"] == 1
+    assert costs["2025-12-30"] == 4.2
+    assert info["next_month"] == "2026-02"
+    bills.append({"r1": "2025-12-31", "smDate": "2026-01", "sl": 1, "zje": 4.2})
+    info, _ = calculate(ACCOUNT, bills, days, AUTO, date(2026, 1, 1))
+    assert info["annual"] == 1 and info["tier"] == 1
+    assert "next_month" not in info
