@@ -1,4 +1,4 @@
-![济南水务小程序图标](https://raw.githubusercontent.com/kuailezhiyuan/JinanWaterHA/main/custom_components/jinan_water/brand/icon.png)
+![济南水务集团](https://raw.githubusercontent.com/kuailezhiyuan/JinanWaterHA/main/custom_components/jinan_water/brand/logo.png)
 
 # 济南水务（JinanWater）
 
