@@ -10,6 +10,13 @@ from custom_components.jinan_water.api import JinanWaterApi
 from custom_components.jinan_water.water_statistics import JINAN
 
 
+def make_coordinator(**kwargs):
+    coordinator = object.__new__(JinanWaterCoordinator)
+    coordinator.__dict__.update(kwargs)
+    coordinator._lock = asyncio.Lock()
+    return coordinator
+
+
 def test_invoice_failure_keeps_last_cost_and_still_updates_water():
     async def run():
         api = JinanWaterApi(None, None)
@@ -26,11 +33,11 @@ def test_invoice_failure_keeps_last_cost_and_still_updates_water():
         api.fetch_yibiao_data = AsyncMock(
             side_effect=[days, days + [{"date": "2026-01-02", "value": 1}]]
         )
-        coordinator = SimpleNamespace(
+        coordinator = make_coordinator(
             api=api,
             entry=SimpleNamespace(data={"selected_gs": ["a"], "phone_num": "test"}),
             history=SimpleNamespace(
-                async_merge=AsyncMock(side_effect=lambda gs, rows: rows)
+                async_merge=AsyncMock(side_effect=lambda gs, rows, today: rows)
             ),
             hass=None,
             data=None,
@@ -52,7 +59,7 @@ def test_invoice_failure_keeps_last_cost_and_still_updates_water():
             assert cost.await_count == 1
             assert water.await_count == 2
             assert after["a"]["daily_cost"] == {"2026-01-01": 10}
-            assert coordinator.api_failures[0]["interface"] == "invoice_list"
+            assert after["a"]["failures"][0]["interface"] == "invoice_list"
 
     asyncio.run(run())
 
@@ -85,8 +92,8 @@ def test_refresh_schedule_and_unload():
             assert timer.call_args.kwargs == {"hour": [0, 12], "minute": 0, "second": 0}
             entry.async_on_unload.assert_any_call(timer.return_value)
             await timer.call_args.args[1](None)
-            await hass.services.async_register.call_args.args[2](None)
-            assert coordinator.async_refresh.await_count == 2
+            coordinator.async_refresh.assert_awaited_once()
+            hass.services.async_register.assert_not_called()
 
     asyncio.run(run())
 
@@ -131,7 +138,7 @@ def test_restart_backfills_then_uses_short_window():
                 }
             )
             store.return_value.async_save = AsyncMock()
-        coordinator = SimpleNamespace(
+        coordinator = make_coordinator(
             api=api,
             history=history,
             entry=SimpleNamespace(data={"selected_gs": ["a"], "phone_num": "test"}),
@@ -178,10 +185,10 @@ def test_real_reading_replaces_estimate_in_card_and_statistics():
         api.fetch_invoice_list = AsyncMock(return_value=bills)
         api.fetch_account_list = AsyncMock(return_value=[{"gs": "a"}])
         api.fetch_yibiao_data = AsyncMock(return_value=records)
-        coordinator = SimpleNamespace(
+        coordinator = make_coordinator(
             api=api,
             history=SimpleNamespace(
-                async_merge=AsyncMock(side_effect=lambda gs, rows: rows)
+                async_merge=AsyncMock(side_effect=lambda gs, rows, today: rows)
             ),
             entry=SimpleNamespace(data={"selected_gs": ["a"], "phone_num": "test"}),
             data=None,

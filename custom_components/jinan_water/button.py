@@ -1,6 +1,5 @@
 """济南水务 Home Assistant 集成 - 按钮实体模块"""
 
-import logging
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -10,8 +9,6 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, CONF_SELECTED_GS
 from .helpers import build_device_info
-
-_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -41,15 +38,11 @@ class JinanWaterRefreshButton(CoordinatorEntity, ButtonEntity):
         self._gs = gs
 
         # 在 super().__init__() 之前设置 entity_id 和 unique_id
-        object.__setattr__(self, 'entity_id', f"button.{DOMAIN}_refresh_{gs}")
-        object.__setattr__(self, '_attr_unique_id', f"{DOMAIN}_refresh_{gs}")
-        object.__setattr__(self, '_attr_name', "刷新数据")
+        object.__setattr__(self, "entity_id", f"button.{DOMAIN}_refresh_{gs}")
+        object.__setattr__(self, "_attr_unique_id", f"{DOMAIN}_refresh_{gs}")
+        object.__setattr__(self, "_attr_name", "刷新数据")
 
-        # 设置设备信息（与 sensor.py 共用同一份构造逻辑）
-        data = coordinator.data or {}
-        self._attr_device_info = build_device_info(entry, gs, data)
-
-        # 调用父类初始化
+        self._attr_device_info = build_device_info(entry, gs)
         super().__init__(coordinator)
 
     @property
@@ -59,9 +52,4 @@ class JinanWaterRefreshButton(CoordinatorEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """处理按钮按下事件。"""
-        _LOGGER.info("按钮按下，开始刷新数据")
-        try:
-            await self.coordinator.async_refresh()
-            _LOGGER.info("按钮触发的刷新已完成")
-        except Exception as err:
-            _LOGGER.error("按钮触发的刷新失败: %s", err)
+        await self.coordinator.async_refresh_account(self._gs)

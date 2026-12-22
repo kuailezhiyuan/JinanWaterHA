@@ -2,68 +2,27 @@
  * 济南水务卡片（jinan-water-card）
  * ============================================================================
  * 与集成 jinan_water 配套的前端卡片：展示水费余额/欠费/违约金、本期用水与费用、
- * 日用水曲线、年用水阶梯、水费日历、订单（账单）列表及费用明细。
+ * 日用水曲线、年用水阶梯、水费日历、历史账单及费用明细。
  *
- * 设计要点
- * 1. 零依赖单文件：不内联任何图表库，曲线用原生 SVG 手绘（原国家电网卡片内联了 700KB
- *    的 ApexCharts + Lit，这里刻意避开，便于维护和排错）。
- * 2. 数据全部来自集成实体，不做任何接口请求；日用水历史的“补齐”由集成侧持久化完成
- *    （接口只返回近 1 个月，更早的数据由集成写入 HA 存储区 config/.storage/jinan_water/daily_history.json
- *    后合并进「用水详情」实体）。
- * 3. 实体 id 约定：sensor.jinan_water_<key>_<gs>，可用 entities 覆盖任意一项。
+ * 只读取集成实体，费用和阶梯由后端计算。
  *
  * 配置示例（YAML）
  * ```yaml
  * type: custom:jinan-water-card
- * gs: "6422376"          # 户号；不填则自动探测第一个 jinan_water 设备
+ * gs: "100001"          # 户号；不填则自动探测第一个 jinan_water 设备
  * title: 济南水务
  * default_panel: ""      # 默认展开："" | "calendar" | "dayChart" | "orders"
  * ```
  */
 
-const CARD_VERSION = "1.3.4";
+const CARD_VERSION = "1.4.0";
 const DOMAIN = "jinan_water";
 
-/* ============================================================================
- * 实体 key -> 实体 id 后缀（与 sensor.py / button.py 中的 _sensor_key 一一对应）
- * 实体 id 形如 sensor.jinan_water_<后缀>_<户号>
- * ========================================================================== */
-const ENTITY_SUFFIX = {
-  balance: "balance",
-  pending_fee: "pending_fee",
-  penalty_fee: "penalty_fee",
-  tariff: "tariff",
-  usage: "usage",
-  current_fee: "current_fee",
-  yearly_usage: "yearly_usage",
-  usage_detail: "usage_detail",
-  order_detail: "order_detail",
-  refresh_time: "refresh_time",
-  usage_yesterday: "usage_yesterday",
-  meter_yesterday: "meter_yesterday",
-  latest_meter_date: "yesterday_meter_reading_date",
-  order_meter_date: "order_meter_date",
-  order_payment_date: "order_payment_date",
-};
-
-/* 各实体用途说明（仅供阅读/排查，不参与 id 拼接） */
-const ENTITY_LABELS = {
-  balance: "水费余额",
-  pending_fee: "待交金额",
-  penalty_fee: "违约金",
-  tariff: "水价方案",
-  usage: "本期用水量",
-  current_fee: "本期水费",
-  yearly_usage: "年累计用水量",
-  usage_detail: "用水详情（graph=日用水记录）",
-  order_detail: "订单详情（graph=账单记录）",
-  refresh_time: "上次同步时间",
-  usage_yesterday: "昨日用水量",
-  meter_yesterday: "昨日表读数",
-  latest_meter_date: "最新抄表日期",
-  order_meter_date: "本期抄表日期",
-  order_payment_date: "本期缴费时间",
-};
+const ENTITY_KEYS = [
+  "balance", "pending_fee", "penalty_fee", "tariff", "usage", "current_fee",
+  "yearly_usage", "usage_detail", "order_detail", "refresh_time",
+  "latest_meter_date", "order_meter_date",
+];
 
 // 配色（用水=蓝，费用=紫，与原国家电网卡片保持同一视觉语言）
 const COLOR_USAGE = "#2f9be0";
@@ -192,19 +151,6 @@ function smoothPath(points) {
 }
 
 /* ============================================================================
- * 配置解析
- * ========================================================================== */
-/** 未缴费判定（与 sensor.py 的 _is_current_unpaid 规则一致）。 */
-function isUnpaid(order) {
-  const time = order.write_off_time;
-  const code = order.write_off_num;
-  const timeEmpty =
-    time === null || time === undefined || (typeof time === "string" && ["", "0001-01-01T00:00:00"].includes(time.trim()));
-  const codeEmpty = code === null || code === undefined || (typeof code === "string" && code.trim() === "");
-  return timeEmpty && codeEmpty;
-}
-
-/* ============================================================================
  * 卡片主体
  * ========================================================================== */
 class JinanWaterCard extends HTMLElement {
@@ -291,7 +237,7 @@ class JinanWaterCard extends HTMLElement {
 
   /* ------------------------------ 数据读取 ------------------------------ */
 
-  /** 自动探测户号：取第一个 jinan_water 设备的「用水详情」实体后缀。 */
+  /** 自动探测户号：取第一个 jinan_water 设备的「每日用水记录」实体后缀。 */
   _detectGs() {
     if (!this._hass) return null;
     const pattern = new RegExp(`^sensor\\.${DOMAIN}_usage_detail_(.+)$`);
@@ -305,8 +251,7 @@ class JinanWaterCard extends HTMLElement {
   _entityId(key) {
     const override = this._config?.entities?.[key];
     if (override) return override;
-    const suffix = ENTITY_SUFFIX[key] || key;
-    return `sensor.${DOMAIN}_${suffix}_${this._gs}`;
+    return `sensor.${DOMAIN}_${key}_${this._gs}`;
   }
 
   _entity(key) {
@@ -319,7 +264,7 @@ class JinanWaterCard extends HTMLElement {
     return entity ? num(entity.state, null) : null;
   }
 
-  /** 日用水记录（已排序、已规范化），来源为「用水详情」实体的 graph。 */
+  /** 日用水记录（已排序、已规范化），来源为「每日用水记录」实体的 graph。 */
   _daily() {
     const entity = this._entity("usage_detail");
     const graph = entity?.attributes?.graph;
@@ -341,7 +286,7 @@ class JinanWaterCard extends HTMLElement {
     return rows;
   }
 
-  /** 账单（订单）列表（按抄表日期倒序）。 */
+  /** 历史账单（按抄表日期倒序）。 */
   _orders() {
     const entity = this._entity("order_detail");
     const graph = entity?.attributes?.graph;
@@ -354,13 +299,13 @@ class JinanWaterCard extends HTMLElement {
         readDate,
         amount: num(record.total_amount, 0),
         used: num(record.used_current, 0),
-        unitPrice: num(record.unit_price, null),
+        unitPrice: record.used_current > 0 && record.total_amount != null ? record.total_amount / record.used_current : null,
         readLast: num(record.read_last, null),
         readCurrent: num(record.read_current, null),
         personBase: num(record.person_base, null),
         payChannel: record.pay_channel || record.pay_type || "",
         writeOffTime: record.write_off_time || "",
-        unpaid: isUnpaid(record),
+        unpaid: record.unpaid,
         detail: Array.isArray(record.detail) ? record.detail : [],
       };
     });
@@ -371,7 +316,7 @@ class JinanWaterCard extends HTMLElement {
   /** 数据签名：只有与展示相关的状态变化时才重新渲染。 */
   _dataSignature() {
     if (!this._hass) return null;
-    const parts = Object.keys(ENTITY_SUFFIX).map((key) => {
+    const parts = ENTITY_KEYS.map((key) => {
       const entity = this._entity(key);
       if (!entity) return `${key}:-`;
       return `${key}:${entity.state}:${entity.last_updated || ""}`;
@@ -536,9 +481,8 @@ class JinanWaterCard extends HTMLElement {
 
     const refreshEntity = this._entity("refresh_time");
     const syncTime = formatDateTime(refreshEntity?.state);
-    const latestDate = this._entity("latest_meter_date")?.state || "";
-    const latestDaily = this._daily().slice(-1)[0];
-    const dataDate = normalizeDate(latestDate) || latestDaily?.date || "--";
+    const dataDate = normalizeDate(this._entity("latest_meter_date")?.state) || "--";
+    const billDate = normalizeDate(this._entity("order_meter_date")?.state) || "--";
 
     const usage = this._num("usage");
     const currentFee = this._num("current_fee");
@@ -547,9 +491,6 @@ class JinanWaterCard extends HTMLElement {
 
     const orders = this._orders();
     const previousOrder = orders[1] || null;
-    const currentYear = String(new Date().getFullYear());
-    const yearOrders = orders.filter((order) => (order.billMonth || "").startsWith(currentYear));
-    const yearAmount = yearOrders.reduce((sum, order) => sum + order.amount, 0);
     const yearlyUsage = this._num("yearly_usage");
 
     let delta = "";
@@ -584,8 +525,8 @@ class JinanWaterCard extends HTMLElement {
         </div>
 
         <div class="usage-card">
-          <div class="section-head">${icon("water", 14)} 本期用水
-            <span class="section-sub">抄表日期 ${escapeHtml(dataDate)}</span>
+          <div class="section-head">${icon("water", 14)} 最近账单
+            <span class="section-sub">抄表日期 ${escapeHtml(billDate)}</span>
           </div>
           <div class="usage-body">
             <div class="usage-left">
@@ -599,12 +540,12 @@ class JinanWaterCard extends HTMLElement {
           </div>
         </div>
 
-        ${this._renderLadder(yearlyUsage, yearAmount)}
+        ${this._renderLadder(yearlyUsage)}
 
         <div class="actions">
           ${this._renderAction("calendar", "calendar", "水费日历")}
           ${this._renderAction("dayChart", "chart", "日用水曲线")}
-          ${this._renderAction("orders", "list", "订单列表")}
+          ${this._renderAction("orders", "list", "历史账单")}
         </div>
       </ha-card>`;
   }
@@ -651,6 +592,7 @@ class JinanWaterCard extends HTMLElement {
         x: xOf(index),
         date: row.date,
         usage: row.usage,
+        estimated: row.estimated,
         average: row.average,
       })),
     );
@@ -683,15 +625,21 @@ class JinanWaterCard extends HTMLElement {
   }
 
   /* ---- 年用水阶梯（2 行：连续色块进度条 + 区间标签） ---- */
-  _renderLadder(yearlyUsage, yearAmount) {
+  _renderLadder(yearlyUsage) {
     const value = yearlyUsage === null ? 0 : yearlyUsage;
     const tariff = this._entity("tariff");
     const limits = tariff?.attributes?.limits;
     const label = escapeHtml(tariff?.state || "请确认水价方案");
     const coverage = yearlyUsage === null ? "（暂无记录）" : tariff?.attributes?.complete ? "" : "（记录不全）";
-    if (!limits?.length) {
-      return `<div class="section-head">${label} · 年累计 ${volume(yearlyUsage)} m³${coverage}</div>`;
-    }
+    const summary = `
+      <div class="section-head">${ladderIcon(13)} ${label}
+        <span class="ladder-value">年累计 ${volume(yearlyUsage)} m³${coverage}</span>
+      </div>
+      <div class="bill-summary">
+        <span>本年已出账 ¥ ${money(tariff?.attributes?.billed_cost)}</span>
+        <span>预计未出账 ¥ ${money(tariff?.attributes?.unbilled)}</span>
+      </div>`;
+    if (!limits?.length) return summary;
     const tiers = [0, ...limits].map((from, i) => ({
       from, to: limits[i] ?? null, name: `第${i + 1}档 · ${money(tariff.attributes.prices[i])} 元`,
     }));
@@ -741,9 +689,7 @@ class JinanWaterCard extends HTMLElement {
 
     return `
       <div class="ladder-block">
-        <div class="section-head">${ladderIcon(13)} ${label}
-          <span class="ladder-value"><b class="ladder-strong">年累计</b> ${yearlyUsage === null ? "--" : volume(value)} m³${coverage}<span class="ladder-sep">|</span><span class="ladder-money">¥ ${money(yearAmount)}</span></span>
-        </div>
+        ${summary}
         <div class="ladder-band">
           ${tierBlocks}
           <div class="ladder-bolt" style="left:${indicatorLeft.toFixed(1)}%" title="年累计用水所处位置">
@@ -769,7 +715,7 @@ class JinanWaterCard extends HTMLElement {
     const daysInMonth = new Date(year, month, 0).getDate();
     const firstWeekday = new Date(year, month - 1, 1).getDay(); // 0=周日
     const leading = firstWeekday === 0 ? 6 : firstWeekday - 1; // 周一为第一列
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
 
     let cells = "";
     for (let i = 0; i < leading; i += 1) cells += `<div class="cal-cell empty"></div>`;
@@ -842,7 +788,7 @@ class JinanWaterCard extends HTMLElement {
       reading: row.reading,
       cost: row.cost,
       estimated: row.estimated,
-      average: row.average === null ? row.usage : row.average,
+      average: row.average,
     }));
 
     const maxUsage = Math.max(...points.map((point) => point.usage), 0.1);
@@ -854,7 +800,7 @@ class JinanWaterCard extends HTMLElement {
     const yCost = (value) => padTop + plotHeight - (value / maxCost) * plotHeight;
 
     const usagePoints = points.map((point, index) => ({ x: xOf(index), y: yUsage(point.usage) }));
-    const avgPoints = points.map((point, index) => ({ x: xOf(index), y: yUsage(point.average) }));
+    const avgPoints = points.map((point, index) => ({ x: xOf(index), y: yUsage(point.average ?? point.usage) }));
 
     // 费用由集成按户号和日期计算。
     const baseline = padTop + plotHeight;
@@ -953,11 +899,11 @@ class JinanWaterCard extends HTMLElement {
       </ha-card>`;
   }
 
-  /* ---- 订单列表（可展开明细） ---- */
+  /* ---- 历史账单（可展开明细） ---- */
   _renderOrdersPanel() {
     const orders = this._orders();
     if (!orders.length) {
-      return `<ha-card class="panel-card"><div class="empty">暂无订单记录</div></ha-card>`;
+      return `<ha-card class="panel-card"><div class="empty">暂无账单记录</div></ha-card>`;
     }
 
     const rows = orders
@@ -996,7 +942,7 @@ class JinanWaterCard extends HTMLElement {
                 ${this._detailItem("上次表数", `${volume(order.readLast)} m³`)}
                 ${this._detailItem("本次表数", `${volume(order.readCurrent)} m³`)}
                 ${this._detailItem("抄表日期", order.readDate || "--")}
-                ${this._detailItem("综合单价", `${money(order.unitPrice)} 元`)}
+                ${this._detailItem("综合单价", `${money(order.unitPrice)} 元/m³`)}
                 ${this._detailItem("本期用量", `${volume(order.used)} m³`)}
                 ${this._detailItem("人口基数", order.personBase === null ? "--" : `${order.personBase} 人`)}
                 ${this._detailItem("交费日期", order.unpaid ? "未缴费" : formatDateTime(order.writeOffTime) || "--")}
@@ -1021,7 +967,7 @@ class JinanWaterCard extends HTMLElement {
 
     return `
       <ha-card class="panel-card">
-        <div class="panel-head">${icon("list", 15)} 订单列表
+        <div class="panel-head">${icon("list", 15)} 历史账单
           <span class="panel-sub">共 ${orders.length} 笔</span>
         </div>
         <div class="order-list">${rows}</div>
@@ -1050,7 +996,7 @@ const EDITOR_SCHEMA = [
           { value: "", label: "都不展开" },
           { value: "calendar", label: "水费日历" },
           { value: "dayChart", label: "日用水曲线" },
-          { value: "orders", label: "订单列表" },
+          { value: "orders", label: "历史账单" },
         ],
       },
     },
@@ -1229,9 +1175,7 @@ const STYLES = `
   /* ---------- 年用水阶梯（2 行：连续色块进度条 + 区间） ---------- */
   .ladder-block { margin-top: 12px; }
   .ladder-value { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--secondary-text-color, #8a8a8e); white-space: nowrap; }
-  .ladder-strong { font-weight: 700; color: var(--primary-text-color, #1c1c1e); }
-  .ladder-sep { margin: 0 5px; opacity: .55; }
-  .ladder-money { font-weight: 400; color: var(--primary-text-color, #1c1c1e); }
+  .bill-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 12px; margin: 6px 0; }
   .ladder-band { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
   .ladder-tier {
     position: relative; height: 30px; overflow: hidden;
@@ -1318,7 +1262,7 @@ const STYLES = `
   .chart-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
   .chart-legend i.dashed { height: 3px; border-radius: 2px; }
 
-  /* ---------- 订单列表 ---------- */
+  /* ---------- 历史账单 ---------- */
   .order-list { display: flex; flex-direction: column; gap: 7px; }
   .order { border-radius: 10px; overflow: hidden; background: #eef6fb; }
   .order-row {
@@ -1378,7 +1322,7 @@ if (!window.customCards.some((card) => card.type === "jinan-water-card")) {
   window.customCards.push({
     type: "jinan-water-card",
     name: "济南水务水费卡片",
-    description: "水费余额/欠费/违约金、本期用水、日用水曲线、年用水阶梯、水费日历与订单明细",
+    description: "水费余额/欠费/违约金、最近账单、日用水曲线、年用水阶梯和水费日历",
     preview: true,
     documentationURL: "https://github.com/kuailezhiyuan/JinanWaterHA",
   });

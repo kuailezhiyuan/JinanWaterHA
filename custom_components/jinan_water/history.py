@@ -1,46 +1,4 @@
-"""济南水务 Home Assistant 集成 - 日用水历史本地持久化模块
-
-=== 为什么需要本地持久化 ===
-
-日记录按日期合并，保留最近 730 条。启动时回查保留期内的日记录，平时合并近期数据。
-
-=== 落盘位置 ===
-
-    <config>/.storage/jinan_water/daily_history.json
-
-使用 HA 原生 homeassistant.helpers.storage.Store。STORAGE_KEY 设为
-「jinan_water/daily_history.json」，Store 会把 / 当作子目录，从而在 .storage 下
-创建 jinan_water 子目录并写入 daily_history.json 文件（该用法参考既有项目
-github.com/mingyue5826/tongwangas_shandong）。Store 自带执行器线程调度、原子写入
-与 version 版本管理，落点在 HA 约定的集成存储区、随 HA 一起备份 / 迁移。
-
-=== 文件结构 ===
-
-Store 自动用 {"version": <n>, "data": <...>} 包裹，这里存入的 data 即 accounts 字典：
-
-```json
-{
-  "version": 1,
-  "data": {
-    "<户号>": {
-      "2026-09-02": { "date": "2026-09-02", "value": 0.03, "ZhiDu": 9.63, ... },
-      ...
-    }
-  }
-}
-```
-
-=== 旧数据迁移 ===
-
-若升级前历史写在其它位置（如 <config>/jinan_water/daily_history.json），由用户手工
-迁移到新位置，本模块不再处理迁移逻辑。
-
-=== 合并规则 ===
-
-1. 以日期（YYYY-MM-DD）为主键，接口返回的记录写入/覆盖本地对应日期；
-2. 接口偶尔会返回 0 值的占位记录，此时不覆盖本地已有的非 0 值（避免历史被抹掉）；
-3. 超过 MAX_HISTORY_DAYS 天的旧记录自动裁剪（按日期保留最新的 N 条）。
-"""
+"""按户号和日期合并水务日记录，同一 HA 实例共用一个 Store。"""
 
 from __future__ import annotations
 
@@ -87,6 +45,7 @@ def _is_zero(value):
     try:
         return float(value) == 0
     except (TypeError, ValueError):
+        _LOGGER.exception("无法解析水表数值，保留已有记录")
         return True
 
 
@@ -103,22 +62,12 @@ class DailyHistoryStore:
         self.hass = hass
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._data = None
-        self._lock = None
+        self._lock = asyncio.Lock()
 
     @property
     def path(self):
         """返回历史文件的绝对路径（供日志 / 诊断使用）。"""
         return self.hass.config.path(".storage", STORAGE_KEY)
-
-    def _get_lock(self):
-        """惰性创建 asyncio.Lock（必须在事件循环内创建）。"""
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        return self._lock
-
-    # ------------------------------------------------------------------
-    # 对外异步接口
-    # ------------------------------------------------------------------
 
     async def async_load(self):
         """读取存储内容（首次调用时从磁盘加载，之后走内存缓存）。"""
@@ -127,15 +76,14 @@ class DailyHistoryStore:
             self._data = loaded if isinstance(loaded, dict) else {}
         return self._data
 
-    async def async_merge(self, gs, records):
+    async def async_merge(self, gs, records, today):
         """把接口返回的日用水记录并入本地历史。
 
         :param gs: 户号
         :param records: 接口返回的原始日用水记录列表（可能为空）
         :return: 合并后的完整记录列表，按日期升序排列
         """
-        lock = self._get_lock()
-        async with lock:
+        async with self._lock:
             data = await self.async_load()
 
             bucket = data.get(gs)
@@ -145,15 +93,19 @@ class DailyHistoryStore:
 
             changed = False
 
-            for record in records or []:
+            # 未结束的自然日不落盘，防止次日断网时把临时值当成最终读数。
+            cutoff = today.isoformat()
+            for record in records:
                 if not isinstance(record, dict):
                     continue
                 key = normalize_record_date(record.get("date"))
-                if not key:
+                if not key or key >= cutoff:
                     continue
 
-                item = dict(record)
-                item["date"] = key
+                item = {
+                    "date": key,
+                    **{k: record[k] for k in _ZERO_GUARD_FIELDS if k in record},
+                }
                 previous = bucket.get(key)
 
                 if previous is None:
@@ -161,14 +113,13 @@ class DailyHistoryStore:
                     changed = True
                     continue
 
-                merged = {**previous, **item}
                 # 零值保护：接口返回 0 时不覆盖本地已有的非 0 值
                 for field in _ZERO_GUARD_FIELDS:
                     if _is_zero(item.get(field)) and not _is_zero(previous.get(field)):
-                        merged[field] = previous.get(field)
+                        item[field] = previous.get(field)
 
-                if merged != previous:
-                    bucket[key] = merged
+                if item != previous:
+                    bucket[key] = item
                     changed = True
 
             # 裁剪超期记录（按日期保留最新的 MAX_HISTORY_DAYS 条）
@@ -187,9 +138,3 @@ class DailyHistoryStore:
                 )
 
             return [bucket[key] for key in sorted(bucket)]
-
-    async def async_history_count(self, gs):
-        """返回本地已保存的记录条数（供日志/诊断使用）。"""
-        data = await self.async_load()
-        bucket = data.get(gs) or {}
-        return len(bucket) if isinstance(bucket, dict) else 0

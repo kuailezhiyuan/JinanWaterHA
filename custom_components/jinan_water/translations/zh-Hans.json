@@ -100,11 +100,5 @@
         "name": "刷新数据"
       }
     }
-  },
-  "services": {
-    "refresh_data": {
-      "name": "手动刷新水务数据",
-      "description": "立即拉取最新水表、水费信息"
-    }
   }
 }

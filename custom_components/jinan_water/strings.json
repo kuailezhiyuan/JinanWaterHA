@@ -93,11 +93,5 @@
       "invalid_tiers": "请填写两档上限和三档价格，第二档上限须高于第一档。",
       "invalid_number": "上限和单价必须为正数。"
     }
-  },
-  "services": {
-    "refresh_data": {
-      "name": "手动刷新水务数据",
-      "description": "立即拉取最新水表、水费信息"
-    }
   }
 }

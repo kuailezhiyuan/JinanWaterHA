@@ -27,73 +27,38 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 # ============================================================
-# 发票（账单）记录字段映射：原字段 -> 新字段（按需求.md 重命名）
-# 仅保留下方列出的字段，其余字段（如 b2/bl/zq/bc/fph）会被过滤掉
-# ============================================================
+# 账单实体只暴露卡片展示所需的字段。
 INVOICE_FIELD_MAP = {
-    "id": "id",                       # 账单记录唯一 ID
-    "gs": "gs",                       # 户号
-    "bm": "meter_number",             # 原 bm=水表编号（避免与 number 序号混淆）
-    "hm": "username",                 # 户名
-    "mp": "address",                  # 用水地址
-    "jtbz": "is_tiered_price",        # 是否阶梯水价（true/false）
-    "sljs": "person_base",            # 人口基数（阶梯水价核算用）
-    "dj": "unit_price",               # 水价（元/m³）
-    "r1": "read_date",                # 抄表日期（按日统计，保留接口原始值）
-    "xzbz": "write_off_num",          # 销账编号
-    "xzrq": "write_off_time",         # 销账时间（原 write_off_date；实为时间格式，保留原始值）
-    "fpje": "invoice_amount",         # 发票金额（元）
-    "wyj": "penalty_fee",             # 违约金（元）
-    "xzsl": "write_off_usage",        # 销账水量（m³）（原 xzsl，修正 useage->usage 拼写）
-    "xzje": "write_off_amount",       # 销账金额（元）
-    "zje": "total_amount",            # 总金额（元）
-    "dzfplqrq": "invoice_apply_time", # 发票领取时间（原 invoice_apply_date；保留接口原始值）
-    "dzfpzt": "invoice_status",       # 发票状态（如：未开票）
-    "ysjlzt": "status",               # 用水记录状态（如：YH=已核）
-    "fplx": "invoice_type",           # 发票类型（如：增值税普通电子发票）
-    "jffs": "pay_type",               # 缴费方式
-    "yyzd": "pay_channel",            # 缴费渠道
-    "dzfpdm": "invoice_code",         # 电子发票代码
-    "dzfphm": "invoice_num",          # 电子发票号码
-    "dzfpjym": "invoice_check_code",  # 电子发票校验码
-    "dzfpsqdm": "invoice_apply_code", # 电子发票申请代码
-    "fpsqlsh": "invoice_pipeline_num",# 发票申请流水号
-    "scye": "balance_last",           # 上期余额（元）
-    "bcye": "balance_current",        # 本期余额（元）
-    "qd": "read_last",                # 上次表数（m³）
-    "zd": "read_current",             # 本次表数（m³）
-    "sl": "used_current",             # 本期用水量（m³）
-    "smDate": "bill_month",           # 账单月份（如：2026-09）
-    "nlsl": "nlsl",                   # TODO: 年累计用水量字段待确认（当前 nlsl 实际并非年累计水量），确认后启用 WaterYearlyUsageSensor 取值
-    "yue": "balance",                 # 账户余额（元）
+    "id": "id",
+    "r1": "read_date",
+    "smDate": "bill_month",
+    "sl": "used_current",
+    "zje": "total_amount",
+    "qd": "read_last",
+    "zd": "read_current",
+    "sljs": "person_base",
+    "yyzd": "pay_channel",
+    "jffs": "pay_type",
 }
-
-
-# 明细(mx)字段映射：原字段 -> 新字段（费用明细的每一条子项）
 INVOICE_MX_FIELD_MAP = {
-    "hh": "index",         # 明细序号
-    "xmmc": "name",        # 费用项目名称（如：一阶基本水费 / 水资源费 / 污水处理费）
-    "dw": "unit",          # 计量单位（如：立方米）
-    "xmsl": "total",       # 数量（用量）
-    "xmdj": "unit_price",  # 单价（元）
-    "xmje": "amount",      # 金额（元）
+    "xmmc": "name",
+    "xmsl": "total",
+    "xmdj": "unit_price",
+    "xmje": "amount",
 }
 
 
 def _transform_invoice_record(raw):
-    """将单条原始账单记录筛选并重命名为对外暴露的结构（list[dict] 的元素）。"""
-    result = {}
-    for src, dst in INVOICE_FIELD_MAP.items():
-        if src not in raw:
-            continue
-        result[dst] = raw[src]
-
-    mx = raw.get("mx")
-    if isinstance(mx, list):
-        result["detail"] = [
-            {dst: item.get(src) for src, dst in INVOICE_MX_FIELD_MAP.items() if src in item}
-            for item in mx
-        ]
+    result = {dst: raw[src] for src, dst in INVOICE_FIELD_MAP.items() if src in raw}
+    paid_at = raw.get("xzrq")
+    if paid_at == "0001-01-01T00:00:00":
+        paid_at = None
+    result["write_off_time"] = paid_at
+    result["unpaid"] = not paid_at and not raw.get("xzbz")
+    result["detail"] = [
+        {dst: item[src] for src, dst in INVOICE_MX_FIELD_MAP.items() if src in item}
+        for item in raw.get("mx") or []
+    ]
     return result
 
 
@@ -110,20 +75,24 @@ class JinanWaterApi:
         # 接口调用失败记录（供「集成状态」诊断实体读取）。每次协调器更新前会被清空。
         self.failures = []
 
-    def _record_failure(self, interface, gs, error):
+    def record_failure(self, interface, gs, error):
         """只保留诊断所需的错误类型，不保存请求内容或服务端原文。"""
         # aiohttp 的异常文本可能包含带手机号的 URL，只记录类型、状态码和堆栈。
         _LOGGER.error(
-            "水务接口 %s 请求失败 (%s, HTTP %s)\n%s",
-            interface, type(error).__name__, getattr(error, "status", None),
+            "水务同步步骤 %s 失败 (%s, HTTP %s)\n%s",
+            interface,
+            type(error).__name__,
+            getattr(error, "status", None),
             "".join(traceback.format_tb(error.__traceback__)),
         )
-        self.failures.append({
-            "interface": interface,
-            "gs": gs,
-            "error": type(error).__name__,
-            "time": dt_util.utcnow(),
-        })
+        self.failures.append(
+            {
+                "interface": interface,
+                "gs": gs,
+                "error": type(error).__name__,
+                "time": dt_util.utcnow(),
+            }
+        )
 
     def _get_auth_headers(self):
         """构造通用的 API 认证请求头。"""
@@ -138,7 +107,9 @@ class JinanWaterApi:
     async def _call_api(self, url, body="{}"):
         """发送请求，不把认证信息附加到异常对象。"""
         session = async_get_clientsession(self.hass)
-        async with session.post(url, headers=self._get_auth_headers(), data=body) as response:
+        async with session.post(
+            url, headers=self._get_auth_headers(), data=body
+        ) as response:
             if response.status != 200:
                 response.raise_for_status()
                 raise UpdateFailed(f"水务接口返回意外状态码 {response.status}")
@@ -158,11 +129,11 @@ class JinanWaterApi:
         try:
             return await self.get_bound_accounts(phone_num)
         except Exception as error:
-            self._record_failure("account_list", None, error)
+            self.record_failure("account_list", None, error)
             return []
 
     async def fetch_invoice_list(self, gs):
-        """获取单个户号的账单级数据（全部记录，供订单详情传感器使用）。
+        """获取单个户号的账单级数据（全部记录，供历史账单传感器使用）。
 
         失败返回 None，区分查询失败和成功获取空账单。
         """
@@ -174,7 +145,7 @@ class JinanWaterApi:
                 raise UpdateFailed("账单接口未返回列表")
             return invoices
         except Exception as error:
-            self._record_failure("invoice_list", gs, error)
+            self.record_failure("invoice_list", gs, error)
             return None
 
     async def fetch_yibiao_data(self, gs, start, end):
@@ -185,7 +156,7 @@ class JinanWaterApi:
         2. 取出 InfoName 为 YibiaoSLInfo 的项；
         3. 以其作为 body 调用 GetDataList，返回 data（字符串化 JSON 数组，即日用水记录）。
 
-        失败返回空列表并打 warning。
+        失败时记录诊断信息并返回空列表。
         """
         try:
             yibiao_body = {
@@ -218,7 +189,7 @@ class JinanWaterApi:
             if isinstance(json_data, str):
                 json_data = json.loads(json_data)
             if not isinstance(json_data, list):
-                return []
+                raise UpdateFailed("仪表文件清单格式错误")
 
             yibiao_info = next(
                 (x for x in json_data if x.get("InfoName") == "YibiaoSLInfo"), None
@@ -236,13 +207,13 @@ class JinanWaterApi:
             if isinstance(data, str):
                 data = json.loads(data)
             if not isinstance(data, list):
-                return []
+                raise UpdateFailed("日用水记录格式错误")
 
             return data
         except Exception as error:
-            self._record_failure("yibiao_data", gs, error)
+            self.record_failure("yibiao_data", gs, error)
             return []
 
     def transform_invoice_records(self, records):
-        """将原始账单记录列表筛选/重命名后返回（供订单详情传感器使用）。"""
+        """将原始账单记录列表筛选/重命名后返回（供历史账单传感器使用）。"""
         return [_transform_invoice_record(rec) for rec in records]

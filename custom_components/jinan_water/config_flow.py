@@ -24,7 +24,6 @@ Options Flow（选项流）是配置完成后的"修改设置"功能。
 流程与 Config Flow 类似，但操作的是已有的 ConfigEntry。
 """
 
-from datetime import datetime
 import logging
 import math
 import traceback
@@ -45,7 +44,6 @@ from .const import (
     NAME,
 )
 from .tariff import NAMES, plan_for
-from .water_statistics import JINAN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,8 +53,7 @@ class TariffFlow:
 
     async def _start_tariffs(self, data):
         self._pending = dict(data)
-        today = datetime.now(JINAN).date()
-        self._plans = {gs: plan_for(data, gs, today) for gs in data[CONF_SELECTED_GS]}
+        self._plans = {gs: plan_for(data, gs) for gs in data[CONF_SELECTED_GS]}
         self._accounts = iter(data[CONF_SELECTED_GS])
         return await self._next_account()
 

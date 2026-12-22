@@ -10,7 +10,6 @@ from custom_components.jinan_water.tariff import (
     calculate,
     detect,
     rate_for,
-    plan_for,
 )
 
 CITY = {"plan": "city"}
@@ -123,18 +122,6 @@ def test_configuration_per_account():
         assert invalid["errors"]["base"] == "invalid_tiers"
 
     asyncio.run(run())
-
-
-def test_previous_config_uses_last_active_plan():
-    data = {
-        "tariffs": {
-            "a": [
-                dict(CITY, effective="2025-01-01"),
-                dict(AUTO, effective="2027-01-01"),
-            ]
-        }
-    }
-    assert plan_for(data, "a", date(2026, 1, 1)) == CITY
 
 
 def test_year_boundary_and_tariff_change():

@@ -45,16 +45,8 @@ PRESETS = {
 }
 
 
-def plan_for(data, gs, today):
-    """读取每户方案，旧版日期列表只取已生效的最后一项。"""
-    rule = data.get("tariffs", {}).get(gs, {"plan": "auto"})
-    if isinstance(rule, list):
-        rule = next(
-            (r for r in reversed(rule) if r["effective"] <= today.isoformat()),
-            {"plan": "auto"},
-        )
-        return {k: v for k, v in rule.items() if k != "effective"}
-    return rule
+def plan_for(data, gs):
+    return data.get("tariffs", {}).get(gs, {"plan": "auto"})
 
 
 def detect(account):
@@ -180,7 +172,10 @@ def calculate(account, invoices, days, rule, today):
     costs = {}
     previous = None
     billed = {}
+    billed_cost = D(0)
     for end, bill in settled_bills(invoices, today):
+        if end.year == today.year:
+            billed_cost += D(str(bill["zje"]))
         quantity = D(str(bill["sl"]))
         billed[end.year] = billed.get(end.year, D(0)) + quantity
         rate = bill_rate(bill)
@@ -209,6 +204,7 @@ def calculate(account, invoices, days, rule, today):
     known = [d for d in unbilled_days if d >= first]
     used = billed.get(today.year, D(0)) + sum(days[d] for d in known)
     complete = len(known) == (today - start).days
+    info["billed_cost"] = float(billed_cost)
     info["complete"] = complete
     if known or today.year in billed or complete:
         info["annual"] = float(used)

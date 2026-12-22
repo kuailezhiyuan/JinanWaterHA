@@ -1,26 +1,5 @@
-"""
-济南水务 Home Assistant 集成 - 常量定义模块
+"""济南水务集成常量。"""
 
-本模块集中定义了集成中使用的所有常量，包括：
-1. 集成域（DOMAIN）和名称
-2. 配置字段名称常量
-3. API 相关常量
-4. 服务名称常量
-
-=== 为什么使用常量而非硬编码字符串 ===
-
-1. 避免拼写错误：在不同模块间引用同一字符串时，使用常量可以借助 IDE 的类型检查
-2. 便于修改：如果需要改名字段，只需改一处
-3. 代码可读性：CONF_OPENID 比 "openid" 更能表达意图
-"""
-
-# ============================================================
-# 集成基本信息
-# ============================================================
-
-# 集成域（domain）
-# 必须与 manifest.json 中的 domain 和文件夹名一致
-# HA 通过 domain 来唯一标识一个集成
 DOMAIN = "jinan_water"
 
 # 集成显示名称
@@ -77,7 +56,7 @@ API_ENDPOINT_GetDataList = "/shoufeizjj3/api/WxProgramApi/GetDataList"
 # 合并数据中使用的数据键：实时仪表日用水记录列表
 YIBIAO_DATA_KEY = "yibiao_data"
 
-# 合并数据中使用的数据键：订单（账单）详情列表（全量记录，已筛选并重命名字段）
+# 合并数据中使用的数据键：历史账单列表
 ORDER_DETAIL_KEY = "order_detail"
 
 # ============================================================
@@ -98,15 +77,6 @@ STORAGE_VERSION = 1
 MAX_HISTORY_DAYS = 730
 
 # ============================================================
-# 服务名称常量
-# 用于注册自定义服务，用户可在 HA "开发者工具 > 服务" 中调用
-# 服务完整名称格式: domain.service_name（如 jinan_water.refresh_data）
-# ============================================================
-
-# 手动刷新数据服务
-SERVICE_REFRESH_DATA = "refresh_data"
-
-# ============================================================
 # 前端卡片（Lovelace 自定义卡片）相关常量
 # 卡片随集成分发，由 frontend.py 在集成启动时自动注册，
 # 用户无需手动复制 js、也无需手动在「设置 → 仪表盘 → 资源」里添加 URL
@@ -118,16 +88,3 @@ CARD_JS_FILENAME = "jinan-water-card.js"
 # 卡片通过 HA HTTP 静态路径对外暴露的 URL
 # 浏览器可直接访问验证：http(s)://<HA地址>/jinan_water/jinan-water-card.js
 CARD_URL_PATH = f"/{DOMAIN}/{CARD_JS_FILENAME}"
-
-# 卡片的自定义元素名，仪表盘里写 type: custom:jinan-water-card
-CARD_ELEMENT_NAME = "jinan-water-card"
-
-# 旧的手工部署地址前缀
-# 用于识别用户此前手动添加到 Lovelace 的资源，自动迁移到新的静态路径，
-# 避免同一张卡片被加载两次（表现为卡片行为异常、改动不生效）
-CARD_LEGACY_URL_PREFIXES = (
-    "/local/community/jinan-water-card/",
-    "/local/jinan_water/",
-    "/local/jinan-water-card.js",
-    "/hacsfiles/jinan-water-card/",
-)

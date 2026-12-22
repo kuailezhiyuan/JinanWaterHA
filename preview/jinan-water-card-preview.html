@@ -39,16 +39,16 @@
     <jinan-water-card id="c3"></jinan-water-card>
   </div>
   <div class="col" data-view="orders">
-    <h3>订单列表（第一笔已展开）</h3>
+    <h3>历史账单（第一笔已展开）</h3>
     <jinan-water-card id="c4"></jinan-water-card>
   </div>
 </div>
 
 <script>
 /* ============================================================================
- * mock hass.states：数据取自 接口.md 中的真实接口返回样例
+ * mock hass.states：演示数据
  * ========================================================================== */
-const GS = "6422376";
+const GS = "100001";
 
 /** 生成日用水记录：真实样例日期用样例值，其余按规律补齐（模拟集成持久化后的历史） */
 function buildDailyGraph() {
@@ -68,18 +68,8 @@ function buildDailyGraph() {
     reading = Number((reading + value).toFixed(2));
     rows.push({
       date: iso,
-      ID: 938411690 + rows.length,
-      ChaoBiaoHM: GS,
-      value,
-      ZhiDu: reading,
-      LiuLiangSS: 0,
-      Yali: 0,
-      BiaoPanTP: "",
-      YibiaoZTMC: "",
-      l: 0.3105,
-      u: 0.3599,
-      value1: 0,
-      value2: 0,
+      value, ZhiDu: reading, cost: Number((value * 4.2).toFixed(2)),
+      estimated: iso === "2026-09-10",
       value3: Number((0.28 + (seed / 100) * 0.18).toFixed(2)),
     });
   }
@@ -88,53 +78,16 @@ function buildDailyGraph() {
 
 /** 账单记录（字段名与集成重命名后一致） */
 const ORDERS = [
-  {
-    id: 75819511, gs: GS, meter_number: "09-C58-415", username: "张三",
-    address: "某某小区3号楼1-201", is_tiered_price: true, person_base: 4, unit_price: 4.2,
-    read_date: "2026-09-09T00:00:00", write_off_num: "", write_off_time: "0001-01-01T00:00:00",
-    invoice_amount: 205.8, penalty_fee: 0, write_off_usage: 49, write_off_amount: 205.8,
-    total_amount: 205.8, invoice_apply_time: "0001-01-01T00:00:00", invoice_status: "未开票",
-    status: "YH", invoice_type: "增值税普通电子发票", pay_type: null, pay_channel: null,
-    balance_last: 0, balance_current: 0, read_last: 125, read_current: 13, used_current: 49,
-    bill_month: "2026-09", nlsl: 0, balance: 0,
+  { id: "sep", read_date: "2026-09-09", total_amount: 205.8, used_current: 49,
+    read_last: 103, read_current: 152, person_base: 4, unpaid: true,
     detail: [
-      { index: 1, name: "一阶基本水费", unit: "立方米", total: 49, unit_price: 2.8, amount: 137.2 },
-      { index: 2, name: "水资源费", unit: "立方米", total: 49, unit_price: 0.4, amount: 19.6 },
-      { index: 3, name: "污水处理费", unit: "立方米", total: 49, unit_price: 1.0, amount: 49.0 },
-    ],
-  },
-  {
-    id: 73138544, gs: GS, meter_number: "01-C72-415", username: "张三",
-    address: "某某小区3号楼1-201", is_tiered_price: true, person_base: 0, unit_price: 4.2,
-    read_date: "2026-07-01T00:00:00", write_off_num: "069065601423885",
-    write_off_time: "2026-07-22T17:49:12.5", invoice_amount: 134.4, penalty_fee: 0,
-    write_off_usage: 32, write_off_amount: 134.4, total_amount: 134.4,
-    invoice_apply_time: "2026-07-31T09:40:36", invoice_status: "已开票", status: "YH",
-    invoice_type: "增值税普通电子发票", pay_type: "现金", pay_channel: "66-支付宝",
-    balance_last: 0, balance_current: 0, read_last: 93, read_current: 125, used_current: 32,
-    bill_month: "2026-07", nlsl: 0, balance: 0,
-    detail: [
-      { index: 1, name: "一阶基本水费", unit: "立方米", total: 32, unit_price: 2.8, amount: 89.6 },
-      { index: 2, name: "水资源费", unit: "立方米", total: 32, unit_price: 0.4, amount: 12.8 },
-      { index: 3, name: "污水处理费", unit: "立方米", total: 32, unit_price: 1.0, amount: 32.0 },
-    ],
-  },
-  {
-    id: 71000001, gs: GS, meter_number: "01-C72-415", username: "张三",
-    address: "某某小区3号楼1-201", is_tiered_price: true, person_base: 4, unit_price: 4.2,
-    read_date: "2026-06-02T00:00:00", write_off_num: "069065601400001",
-    write_off_time: "2026-06-19T10:12:00", invoice_amount: 151.2, penalty_fee: 0,
-    write_off_usage: 36, write_off_amount: 151.2, total_amount: 151.2,
-    invoice_apply_time: "2026-06-25T09:00:00", invoice_status: "已开票", status: "YH",
-    invoice_type: "增值税普通电子发票", pay_type: "微信", pay_channel: "10-微信支付",
-    balance_last: 0, balance_current: 0, read_last: 57, read_current: 93, used_current: 36,
-    bill_month: "2026-06", nlsl: 0, balance: 0,
-    detail: [
-      { index: 1, name: "一阶基本水费", unit: "立方米", total: 36, unit_price: 2.8, amount: 100.8 },
-      { index: 2, name: "水资源费", unit: "立方米", total: 36, unit_price: 0.4, amount: 14.4 },
-      { index: 3, name: "污水处理费", unit: "立方米", total: 36, unit_price: 1.0, amount: 36.0 },
-    ],
-  },
+      { name:"一阶基本水费", total:49, unit_price:2.8, amount:137.2 },
+      { name:"水资源税", total:49, unit_price:0.4, amount:19.6 },
+      { name:"污水处理费", total:49, unit_price:1, amount:49 },
+    ] },
+  { id: "jul", read_date: "2026-07-09", total_amount: 134.4, used_current: 32,
+    read_last:71, read_current:103, person_base:4, unpaid:false,
+    write_off_time:"2026-07-10T08:00:00", pay_channel:"微信" },
 ];
 
 const now = new Date();
@@ -153,18 +106,16 @@ const put = (key, state, attributes = {}) => {
 put("balance", "0", { unit_of_measurement: "元" });
 put("pending_fee", "205.80", { unit_of_measurement: "元" });
 put("penalty_fee", "0", { unit_of_measurement: "元" });
-put("order_price", "4.20", { unit_of_measurement: "元/m³" });
+const daily = buildDailyGraph();
+put("tariff", "济南城区居民", { limits:[144,288], prices:[4.2,7,12.6], complete:true, billed_cost:340.2, unbilled:4.998 });
 put("usage", "49", { unit_of_measurement: "m³" });
-put("usage_yesterday", "0.35", { unit_of_measurement: "m³" });
-put("meter_yesterday", "13.02", { unit_of_measurement: "m³" });
 put("current_fee", "205.80", { unit_of_measurement: "元" });
-put("yearly_usage", "0", { unit_of_measurement: "m³" });
-put("usage_detail", "图表", { graph: buildDailyGraph() });
-put("order_detail", "图表", { graph: ORDERS });
+put("yearly_usage", "82.19", { unit_of_measurement: "m³" });
+put("usage_detail", daily.length, { graph: daily });
+put("order_detail", ORDERS.length, { graph: ORDERS });
 put("refresh_time", now.toISOString(), { device_class: "timestamp" });
-put("yesterday_meter_reading_date", "2026-09-12");
+put("latest_meter_date", "2026-09-12");
 put("order_meter_date", "2026-09-09");
-put("order_payment_date", "未缴费");
 
 const hass = { states, callService: () => {}, callWS: async () => ({}) };
 
@@ -176,9 +127,10 @@ customElements.whenDefined("jinan-water-card").then(() => {
   ["c1", "c2", "c3", "c4"].forEach((id, index) => {
     const card = document.getElementById(id);
     card.setConfig({ ...config, default_panel: panels[index] });
+    card._cal = {year:2026,month:9};
     card.hass = hass;
     if (index === 3) {
-      // 订单列表：默认展开第一笔，便于验证明细表格
+      // 历史账单：默认展开第一笔，便于验证明细表格
       setTimeout(() => {
         const row = card.shadowRoot.querySelector(".order-row");
         if (row) row.click();
