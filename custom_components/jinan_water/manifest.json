@@ -7,7 +7,7 @@
   "dependencies": [],
   "after_dependencies": ["recorder"],
   "requirements": [],
-  "codeowners": ["@mingyue5826"],
+  "codeowners": ["@kuailezhiyuan"],
   "documentation": "https://github.com/kuailezhiyuan/JinanWaterHA",
   "issue_tracker": "https://github.com/kuailezhiyuan/JinanWaterHA/issues"
 }

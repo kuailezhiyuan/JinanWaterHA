@@ -1,6 +1,8 @@
 # 济南水务（JinanWater）
 ![济南水务](custom_components/jinan_water/brand/logo.png)
 
+原项目由 [mingyue5826](https://github.com/mingyue5826/JinanWaterHA) 开发，本分支由 [kuailezhiyuan](https://github.com/kuailezhiyuan/JinanWaterHA) 维护。
+
 ## 通过 HACS 快速安装
 
 [![在 HACS 中打开济南水务](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=kuailezhiyuan&repository=JinanWaterHA&category=integration)
@@ -12,7 +14,6 @@
 
 ## 手动安装
 
-本仓库基于 [mingyue5826/JinanWaterHA](https://github.com/mingyue5826/JinanWaterHA)。
 从本仓库下载 main 分支源码，把 `custom_components/jinan_water` 整个目录复制到
 Home Assistant 的 `config/custom_components/`，保留其中的 `www` 目录，重启 Home Assistant。
 如已通过 HACS 安装上游版本，请先备份配置，避免后续更新覆盖本分支。
