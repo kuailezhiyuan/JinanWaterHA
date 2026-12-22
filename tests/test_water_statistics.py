@@ -104,7 +104,10 @@ def test_external_statistics_per_account():
 def test_failed_first_request_does_not_leak_or_mask_error(caplog):
     api = JinanWaterApi(None, None)
     api._call_api = AsyncMock(side_effect=TimeoutError("private request"))
-    assert asyncio.run(api.fetch_yibiao_data("123")) == []
+    assert (
+        asyncio.run(api.fetch_yibiao_data("123", date(2026, 1, 1), date(2026, 1, 31)))
+        == []
+    )
     (failure,) = api.failures
     assert set(failure) == {"time", "interface", "gs", "error"}
     assert failure["error"] == "TimeoutError"

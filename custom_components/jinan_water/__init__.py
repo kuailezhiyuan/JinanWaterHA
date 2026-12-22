@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_utc_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -19,6 +20,7 @@ from .tariff import calculate, plan_for
 from .water_statistics import JINAN, async_import_cost, async_import_usage, daily_usage
 from .const import (
     DOMAIN,
+    MAX_HISTORY_DAYS,
     CONF_PHONE_NUM,
     CONF_SELECTED_GS,
     YIBIAO_DATA_KEY,
@@ -55,10 +57,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     hass.data[DOMAIN][entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    async def manual_refresh(call):
+    async def refresh(_):
         await coordinator.async_refresh()
 
-    hass.services.async_register(DOMAIN, SERVICE_REFRESH_DATA, manual_refresh)
+    # 北京时间 08:00 和 20:00，独立于 HA 所在时区和上次手动刷新的时间。
+    entry.async_on_unload(
+        async_track_utc_time_change(hass, refresh, hour=[0, 12], minute=0, second=0)
+    )
+    hass.services.async_register(DOMAIN, SERVICE_REFRESH_DATA, refresh)
     entry.async_on_unload(entry.add_update_listener(async_update_options))
     return True
 
@@ -102,11 +108,9 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
             _LOGGER,
             name=DOMAIN,
             update_method=self.async_update_data,
-            update_interval=timedelta(minutes=60),
         )
         self.entry = entry
         self.api = JinanWaterApi(hass, entry)
-        # 日用水历史本地持久化（接口只返回近 1 个月，更早的数据读本地历史）
         self.history = DailyHistoryStore(hass)
         self._synced = {}
         # 最近一次成功同步的时间（UTC，带时区），供「上次同步时间」传感器读取。
@@ -172,7 +176,16 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
                         invoices
                     )
 
-                records = await self.api.fetch_yibiao_data(gs)
+                # 启动时覆盖本地保留期。平时重查最近 30 天，长时间断网则向前延伸。
+                known = previous.get("daily_usage")
+                lookback = (
+                    min(MAX_HISTORY_DAYS, max(30, (today - max(known)).days))
+                    if known
+                    else MAX_HISTORY_DAYS
+                )
+                records = await self.api.fetch_yibiao_data(
+                    gs, today - timedelta(days=lookback), today
+                )
                 try:
                     records = await self.history.async_merge(gs, records)
                 except Exception:

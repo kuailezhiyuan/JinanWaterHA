@@ -8,10 +8,7 @@ import json
 import logging
 import traceback
 import urllib.parse
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
-from dateutil.relativedelta import relativedelta
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -188,7 +185,7 @@ class JinanWaterApi:
             self._record_failure("invoice_list", gs, error)
             return None
 
-    async def fetch_yibiao_data(self, gs):
+    async def fetch_yibiao_data(self, gs, start, end):
         """获取指定户号的实时仪表日用水数据。
 
         流程：
@@ -199,8 +196,6 @@ class JinanWaterApi:
         失败返回空列表并打 warning。
         """
         try:
-            today = datetime.now(ZoneInfo("Asia/Shanghai"))
-            month_ago = today - relativedelta(months=1)
             yibiao_body = {
                 "WhereList": [
                     {
@@ -214,8 +209,8 @@ class JinanWaterApi:
                 "PageRecordCount": 3000,
                 "isPage": False,
                 "OrderBy": [""],
-                "KaiShiRQ": month_ago.strftime("%Y-%m-%d"),
-                "JieShuRQ": today.strftime("%Y-%m-%d"),
+                "KaiShiRQ": start.isoformat(),
+                "JieShuRQ": end.isoformat(),
                 "SumColunms": ["LiuLiang"],
                 "GroupBy": [""],
                 "PageToken": "",

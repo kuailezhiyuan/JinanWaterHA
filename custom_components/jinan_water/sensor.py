@@ -453,9 +453,10 @@ class UsageDetailSensor(JinanWaterBaseSensor):
     """用水详情传感器：固定值「图表」，明细列表存放于 graph 属性（真实列表对象）。
 
     graph 为「接口数据 ∪ 本地持久化历史」合并后的日用水记录（见 history.py），
-    因此即使接口只返回近 1 个月，这里也能拿到累积的完整曲线。
+    历史由本地文件保存，避免 Recorder 重复存储整条曲线。
     """
 
+    _unrecorded_attributes = frozenset({"graph"})
     _sensor_key = "usage_detail"
     _attr_name = "用水详情"
     _attr_icon = "mdi:chart-line"

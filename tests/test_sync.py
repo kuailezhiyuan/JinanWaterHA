@@ -63,3 +63,102 @@ def test_empty_bills_are_distinct_from_missing_response_data():
     assert asyncio.run(api.fetch_invoice_list("a")) == []
     assert asyncio.run(api.fetch_invoice_list("a")) is None
     assert len(api.failures) == 1
+
+
+def test_refresh_schedule_and_unload():
+    from unittest.mock import Mock
+    from custom_components.jinan_water import async_setup_entry
+
+    async def run():
+        hass = Mock(data={"jinan_water": {}})
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        entry = Mock(entry_id="test")
+        with (
+            patch("custom_components.jinan_water.JinanWaterCoordinator") as cls,
+            patch("custom_components.jinan_water.async_track_utc_time_change") as timer,
+        ):
+            coordinator = cls.return_value
+            coordinator.async_config_entry_first_refresh = AsyncMock()
+            coordinator.async_refresh = AsyncMock()
+            assert await async_setup_entry(hass, entry)
+            coordinator.async_config_entry_first_refresh.assert_awaited_once()
+            assert timer.call_args.kwargs == {"hour": [0, 12], "minute": 0, "second": 0}
+            entry.async_on_unload.assert_any_call(timer.return_value)
+            await timer.call_args.args[1](None)
+            await hass.services.async_register.call_args.args[2](None)
+            assert coordinator.async_refresh.await_count == 2
+
+    asyncio.run(run())
+
+
+def test_restart_backfills_then_uses_short_window():
+    from datetime import timedelta
+    import json
+    from unittest.mock import Mock
+    from custom_components.jinan_water.history import DailyHistoryStore
+    from custom_components.jinan_water.const import MAX_HISTORY_DAYS
+
+    async def run():
+        today = datetime(2026, 12, 22, tzinfo=JINAN)
+        start = today.date() - timedelta(days=143)
+        api = JinanWaterApi(None, None)
+        api.fetch_account_list = AsyncMock(return_value=[{"gs": "a"}])
+        api.fetch_invoice_list = AsyncMock(return_value=[])
+        windows = []
+
+        async def request(url, body):
+            params = json.loads(body)
+            if "KaiShiRQ" in params:
+                windows.append((params["KaiShiRQ"], params["JieShuRQ"]))
+                return {"jsonData": [{"InfoName": "YibiaoSLInfo"}]}
+            return {
+                "data": [
+                    {"date": f"{start + timedelta(days=i)} 00", "value": 1}
+                    for i in range(1, 144)
+                    if i != 42
+                    and (start + timedelta(days=i)).isoformat() > windows[-1][0]
+                ]
+            }
+
+        api._call_api = request
+        hass = Mock()
+        hass.config.components = set()
+        with patch("custom_components.jinan_water.history.Store") as store:
+            history = DailyHistoryStore(hass)
+            store.return_value.async_load = AsyncMock(
+                return_value={
+                    "a": {start.isoformat(): {"date": start.isoformat(), "value": 1}}
+                }
+            )
+            store.return_value.async_save = AsyncMock()
+        coordinator = SimpleNamespace(
+            api=api,
+            history=history,
+            entry=SimpleNamespace(data={"selected_gs": ["a"], "phone_num": "test"}),
+            data=None,
+            hass=hass,
+            _synced={},
+        )
+        with patch("custom_components.jinan_water.dt_util.now", return_value=today):
+            for _ in range(2):
+                coordinator.data = await JinanWaterCoordinator.async_update_data(
+                    coordinator
+                )
+                days = coordinator.data["a"]["daily_usage"]
+                assert len(days) == 142 and start in days and today.date() not in days
+                assert start + timedelta(days=42) not in days
+            with patch(
+                "custom_components.jinan_water.dt_util.now",
+                return_value=today + timedelta(days=65),
+            ):
+                await JinanWaterCoordinator.async_update_data(coordinator)
+        assert windows == [
+            (
+                (today.date() - timedelta(days=MAX_HISTORY_DAYS)).isoformat(),
+                "2026-12-22",
+            ),
+            ("2026-11-22", "2026-12-22"),
+            ("2026-12-21", "2027-02-25"),
+        ]
+
+    asyncio.run(run())
