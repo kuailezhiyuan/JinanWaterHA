@@ -153,3 +153,50 @@ def test_late_reading_preserves_billed_usage():
     assert not info["complete"]
     assert "unbilled" not in info and "tier" not in info
     assert "2026-12-09" not in costs
+
+
+def test_estimates_preserve_billed_totals_and_use_meter_deltas():
+    from custom_components.jinan_water.tariff import estimate_usage
+
+    today = date(2026, 1, 8)
+    bills = [
+        {"r1": "2025-12-31", "sl": 0, "zje": 0},
+        {"r1": "2026-01-06", "sl": 9, "zje": 37.8, "qd": 100, "zd": 109},
+    ]
+    days = {date(2026, 1, 3): D(2), date(2026, 1, 6): D(1)}
+    records = [
+        {"date": day.isoformat(), "ZhiDu": reading}
+        for day, reading in zip(days, [104, 109])
+    ]
+    estimates = estimate_usage(bills, records, days, today)
+    assert estimates == {
+        date(2026, 1, d): D(v) for d, v in [(1, 1), (2, 1), (4, 2), (5, 2)]
+    }
+    info, costs = calculate(ACCOUNT, bills, days | estimates, AUTO, today)
+    assert info["annual"] == 9 and not info["complete"]
+    assert sum(D(str(x)) for x in costs.values()) == D("37.80")
+    assert len(days) == 2
+    days[date(2026, 1, 4)] = D(3)
+    corrected = estimate_usage(bills, records, days, today)
+    assert sum((days | corrected).values()) == 9
+    assert date(2026, 1, 4) not in corrected and corrected[date(2026, 1, 5)] == 1
+
+
+def test_gap_with_no_readings_and_rounding():
+    from custom_components.jinan_water.tariff import estimate_usage
+
+    today = date(2026, 1, 5)
+    bills = [
+        {"r1": "2025-12-31", "sl": 0, "zje": 0},
+        {"r1": "2026-01-04", "sl": 2, "zje": 8.4},
+    ]
+    days = {date(2026, 1, 4): D(1)}
+    estimates = estimate_usage(bills, [], days, today)
+    assert list(estimates.values()) == [D(".333"), D(".333"), D(".334")]
+    _, costs = calculate(ACCOUNT, bills, days | estimates, AUTO, today)
+    assert sum(D(str(x)) for x in costs.values()) == D("8.40")
+    days.update({date(2026, 1, 1): D(".2"), date(2026, 1, 2): D(".1")})
+    assert estimate_usage(bills, [], days, today) == {date(2026, 1, 3): D(".7")}
+    assert not estimate_usage(bills, [], {}, today)
+    assert not estimate_usage(bills[1:], [], days, today)
+    assert not estimate_usage(bills, [], {date(2026, 1, 4): D(3)}, today)

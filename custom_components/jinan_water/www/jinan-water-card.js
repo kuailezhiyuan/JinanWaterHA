@@ -21,7 +21,7 @@
  * ```
  */
 
-const CARD_VERSION = "1.3.2";
+const CARD_VERSION = "1.3.3";
 const DOMAIN = "jinan_water";
 
 /* ============================================================================
@@ -332,6 +332,7 @@ class JinanWaterCard extends HTMLElement {
         date,
         usage: num(record.value, 0),
         cost: num(record.cost, null),
+        estimated: record.estimated === true,
         reading: num(record.ZhiDu, null),
         average: num(record.value3, null),
       });
@@ -455,7 +456,7 @@ class JinanWaterCard extends HTMLElement {
     if (!point) return;
 
     const rows = [
-      `<div class="tt-row"><span class="tt-dot" style="background:${COLOR_USAGE}"></span>用水量 <b>${volume(point.usage)} m³</b></div>`,
+      `<div class="tt-row"><span class="tt-dot" style="background:${COLOR_USAGE}"></span>用水量${point.estimated ? "（估算）" : ""} <b>${volume(point.usage)} m³</b></div>`,
       point.reading === undefined || point.reading === null
         ? ""
         : `<div class="tt-row"><span class="tt-dot" style="background:#8a8a8e"></span>止度 <b>${volume(point.reading)} m³</b></div>`,
@@ -781,7 +782,7 @@ class JinanWaterCard extends HTMLElement {
       if (iso === todayIso) classes.push("today");
       cells += `
         <div class="${classes.join(" ")}">
-          <span class="cal-day">${day}</span>
+          <span class="cal-day">${day}${row?.estimated ? " · 估算" : ""}</span>
           ${
             row
               ? `<span class="cal-usage">${volume(row.usage, 2)}</span>
@@ -840,6 +841,7 @@ class JinanWaterCard extends HTMLElement {
       usage: row.usage,
       reading: row.reading,
       cost: row.cost,
+      estimated: row.estimated,
       average: row.average === null ? row.usage : row.average,
     }));
 
@@ -901,6 +903,7 @@ class JinanWaterCard extends HTMLElement {
         usage: point.usage,
         reading: point.reading,
         cost: point.cost,
+        estimated: point.estimated,
         average: point.average,
       })),
     );

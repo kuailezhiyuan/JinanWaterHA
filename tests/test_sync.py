@@ -162,3 +162,55 @@ def test_restart_backfills_then_uses_short_window():
         ]
 
     asyncio.run(run())
+
+
+def test_real_reading_replaces_estimate_in_card_and_statistics():
+    from datetime import date
+    from custom_components.jinan_water.sensor import UsageDetailSensor
+
+    async def run():
+        bills = [
+            {"r1": "2025-12-31", "sl": 0, "zje": 0},
+            {"r1": "2026-01-03", "sl": 4, "zje": 16.8},
+        ]
+        records = [{"date": "2026-01-03", "value": 1}]
+        api = JinanWaterApi(None, None)
+        api.fetch_invoice_list = AsyncMock(return_value=bills)
+        api.fetch_account_list = AsyncMock(return_value=[{"gs": "a"}])
+        api.fetch_yibiao_data = AsyncMock(return_value=records)
+        coordinator = SimpleNamespace(
+            api=api,
+            history=SimpleNamespace(
+                async_merge=AsyncMock(side_effect=lambda gs, rows: rows)
+            ),
+            entry=SimpleNamespace(data={"selected_gs": ["a"], "phone_num": "test"}),
+            data=None,
+            hass=None,
+            _synced={},
+        )
+        sensor = object.__new__(UsageDetailSensor)
+        sensor.coordinator = coordinator
+        sensor._gs = "a"
+        with (
+            patch(
+                "custom_components.jinan_water.dt_util.now",
+                return_value=datetime(2026, 1, 4, tzinfo=JINAN),
+            ),
+            patch("custom_components.jinan_water.async_import_cost") as cost,
+            patch("custom_components.jinan_water.async_import_usage") as water,
+        ):
+            for expected in ([1.5, 1.5, 1], [2, 1, 1]):
+                coordinator.data = await JinanWaterCoordinator.async_update_data(
+                    coordinator
+                )
+                graph = sensor.extra_state_attributes["graph"]
+                assert [row["value"] for row in graph] == expected
+                assert graph[1]["estimated"]
+                assert bool(graph[0].get("estimated")) == (len(records) == 1)
+                assert water.await_args.args[2][date(2026, 1, 1)] == expected[0]
+                assert round(sum(cost.await_args.args[2].values()), 2) == 16.8
+                assert all("estimated" not in row for row in records)
+                if len(records) == 1:
+                    records.append({"date": "2026-01-01", "value": 2})
+
+    asyncio.run(run())

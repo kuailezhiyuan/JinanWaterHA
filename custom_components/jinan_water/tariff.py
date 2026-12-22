@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
-from itertools import groupby
+from decimal import Decimal, ROUND_DOWN
+from itertools import groupby, pairwise
+
+from .const import MAX_HISTORY_DAYS
 
 D = Decimal
 DAY = timedelta(days=1)
@@ -104,16 +106,73 @@ def bill_rate(bill):
     return Rate(tuple(limits[:-1]), tuple(prices))
 
 
+def settled_bills(invoices, today):
+    return sorted(
+        (
+            (date.fromisoformat(b["r1"][:10]), b)
+            for b in invoices
+            if b.get("r1")
+            and b["r1"][:10] < today.isoformat()
+            and b.get("sl") is not None
+            and b.get("zje") is not None
+        ),
+        key=lambda item: item[0],
+    )
+
+
+def _spread(result, dates, amount):
+    """均分到千分之一立方米，尾差留在最后一天。"""
+    share = (amount / len(dates)).quantize(D("0.001"), rounding=ROUND_DOWN)
+    result.update(dict.fromkeys(dates, share))
+    result[dates[-1]] += amount - share * len(dates)
+
+
+def estimate_usage(invoices, records, days, today):
+    """仅补有日记录的已结算账期，不改动原始读数。"""
+    readings = {r["date"]: r.get("ZhiDu") for r in records}
+    estimates = {}
+    for (start, _), (end, bill) in pairwise(settled_bills(invoices, today)):
+        if start < today - MAX_HISTORY_DAYS * DAY:
+            continue
+        period = [start + i * DAY for i in range(1, (end - start).days + 1)]
+        missing = [d for d in period if d not in days]
+        if not missing or len(missing) == len(period):
+            continue
+        balance = D(str(bill["sl"])) - sum(days[d] for d in period if d in days)
+        if balance < 0:
+            continue
+        if len(missing) == 1 or not balance:
+            _spread(estimates, missing, balance)
+            continue
+
+        # 止度为当日结束读数，缺口后的第一天要扣除当天用量。
+        parts = {}
+        for known, group in groupby(period, key=lambda d: d in days):
+            if known:
+                continue
+            gap = list(group)
+            before, after = gap[0] - DAY, gap[-1] + DAY
+            left = (
+                bill.get("qd") if before == start else readings.get(before.isoformat())
+            )
+            right = bill.get("zd") if after > end else readings.get(after.isoformat())
+            if left is None or right is None:
+                continue
+            amount = D(str(right)) - D(str(left)) - (days[after] if after <= end else 0)
+            if amount.is_finite() and amount >= 0:
+                _spread(parts, gap, amount)
+        rest = [d for d in missing if d not in parts]
+        residual = balance - sum(parts.values())
+        if residual < 0 or (not rest and residual):
+            continue
+        if rest:
+            _spread(parts, rest, residual)
+        estimates.update(parts)
+    return estimates
+
+
 def calculate(account, invoices, days, rule, today):
     """账单按抄表日归属；从账期末向前匹配连续日记录，避免重复计算。"""
-    bills = sorted(
-        (
-            b
-            for b in invoices
-            if b.get("r1") and b.get("sl") is not None and b.get("zje") is not None
-        ),
-        key=lambda b: b["r1"],
-    )
     if rule["plan"] == "auto":
         key = detect(account)
         rule = {"plan": key} if key else None
@@ -121,22 +180,23 @@ def calculate(account, invoices, days, rule, today):
     costs = {}
     previous = None
     billed = {}
-    for bill in bills:
-        end = date.fromisoformat(bill["r1"][:10])
-        if end >= today:
-            break
+    for end, bill in settled_bills(invoices, today):
         quantity = D(str(bill["sl"]))
         billed[end.year] = billed.get(end.year, D(0)) + quantity
         rate = bill_rate(bill)
         cursor = end
         remaining = quantity
+        remaining_fee = D(str(bill["zje"]))
         while cursor in days and (previous is None or cursor > previous):
             amount = days[cursor]
             if amount > remaining:
                 break
             remaining -= amount
             if rate:
-                costs[cursor] = rate.charge(remaining, amount)
+                # 对累计费用取整到分，再求日差，避免分摊尾差累积。
+                fee = rate.charge(D(0), remaining).quantize(D("0.01"))
+                costs[cursor] = remaining_fee - fee
+                remaining_fee = fee
             elif not quantity and not amount:
                 costs[cursor] = D(0)
             cursor -= DAY

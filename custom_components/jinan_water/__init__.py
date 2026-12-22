@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 from .api import JinanWaterApi
 from .frontend import async_remove_card, async_setup_card
 from .history import DailyHistoryStore
-from .tariff import calculate, plan_for
+from .tariff import calculate, estimate_usage, plan_for
 from .water_statistics import JINAN, async_import_cost, async_import_usage, daily_usage
 from .const import (
     DOMAIN,
@@ -194,6 +194,13 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
                     continue
                 merged[YIBIAO_DATA_KEY] = records
                 days = daily_usage(records, today)
+                if invoices:
+                    try:
+                        estimates = estimate_usage(invoices, records, days, today)
+                        days.update(estimates)
+                        merged["estimated_usage"] = estimates
+                    except Exception:
+                        _LOGGER.exception("户号 %s 补算已出账日用水失败", gs)
                 merged["daily_usage"] = days
                 try:
                     await async_import_usage(self.hass, gs, days, self._synced)

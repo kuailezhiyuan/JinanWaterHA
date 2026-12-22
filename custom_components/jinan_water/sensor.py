@@ -471,20 +471,15 @@ class UsageDetailSensor(JinanWaterBaseSensor):
         if not records:
             return {}
 
-        graph_records = []
-        for rec in records:
-            item = dict(rec)
-            date_val = item.get("date")
-            if isinstance(date_val, str) and date_val.endswith(" 00"):
-                item["date"] = date_val[:-3]
-            item["cost"] = self.gs_data.get("daily_cost", {}).get(item["date"])
-            graph_records.append(item)
+        graph = {r["date"][:10]: r for r in records}
+        for day, value in self.gs_data.get("estimated_usage", {}).items():
+            graph[day.isoformat()] = {"value": float(value), "estimated": True}
 
-        if not graph_records:
-            return {}
-
-        # 返回真实列表对象，Home Assistant 会以结构化列表（开发中工具/前端）形式展示
-        return {"graph": graph_records}
+        costs = self.gs_data.get("daily_cost", {})
+        return {"graph": [
+            {**graph[day], "date": day, "cost": costs.get(day)}
+            for day in sorted(graph)
+        ]}
 
 
 class YesterdayUsageSensor(JinanWaterBaseSensor):

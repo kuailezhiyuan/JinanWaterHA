@@ -25,6 +25,10 @@ test("use backend water costs and regional limits even with legacy card options"
   assert.match(card._renderLadder(180, 0), /记录不全/);
   assert.match(card._renderCalendarPanel(), /10\.00/);
   assert.doesNotMatch(card._renderDayChartPanel(), /NaN|198\.00/);
+  assert.doesNotMatch(card._renderCalendarPanel(), /1 · 估算/);
+  records[0].estimated = true;
+  assert.match(card._renderCalendarPanel(), /1 · 估算/);
+  assert.match(card._renderDayChartPanel(), /estimated/);
   records[0].cost = null;
   assert.match(card._renderCalendarPanel(), /¥ --/);
 });
