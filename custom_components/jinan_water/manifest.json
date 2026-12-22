@@ -1,12 +1,13 @@
 {
   "domain": "jinan_water",
   "name": "济南水务",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "config_flow": true,
   "iot_class": "cloud_polling",
   "dependencies": [],
+  "after_dependencies": ["recorder"],
   "requirements": [],
   "codeowners": ["@mingyue5826"],
-  "documentation": "https://github.com/mingyue5826/JinanWaterHA",
-  "issue_tracker": "https://github.com/mingyue5826/JinanWaterHA/issues"
+  "documentation": "https://github.com/kuailezhiyuan/JinanWaterHA",
+  "issue_tracker": "https://github.com/kuailezhiyuan/JinanWaterHA/issues"
 }

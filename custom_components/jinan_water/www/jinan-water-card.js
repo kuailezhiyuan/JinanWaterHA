@@ -775,8 +775,8 @@ class JinanWaterCard extends HTMLElement {
     return `
       <div class="ladder-block">
         <div class="section-head">${ladderIcon(13)} 年用水阶梯
-          <span class="ladder-value"><b class="ladder-strong">年累计</b> ${volume(value)} m³${
-            yearlyUsage === null || yearlyUsage === 0 ? "（待接口确认）" : ""
+          <span class="ladder-value"><b class="ladder-strong">年累计</b> ${yearlyUsage === null ? "--" : volume(value)} m³${
+            yearlyUsage === null ? "（暂无记录）" : this._entity("yearly_usage")?.attributes?.missing_days > 0 ? "（记录不全）" : ""
           }<span class="ladder-sep">|</span><span class="ladder-money">¥ ${money(yearAmount)}</span></span>
         </div>
         <div class="ladder-band">

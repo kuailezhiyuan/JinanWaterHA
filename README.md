@@ -1,40 +1,34 @@
 # 济南水务（JinanWater）
 ![济南水务](custom_components/jinan_water/brand/logo.png)
 
-## 安装集成
+## 安装此分支
 
-### 方式一：HACS
+本仓库基于 [mingyue5826/JinanWaterHA](https://github.com/mingyue5826/JinanWaterHA)。
+从本仓库下载 main 分支源码，把 `custom_components/jinan_water` 整个目录复制到
+Home Assistant 的 `config/custom_components/`，保留其中的 `www` 目录，重启 Home Assistant。
+如已通过 HACS 安装上游版本，请先备份配置，避免后续更新覆盖本分支。
 
-[![Open your Home Assistant instance and add this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mingyue5826&repository=JinanWaterHA&category=integration)
+## 接入能源面板
 
-点上面的按钮一键添加，或者手动操作：
+1. 按下方步骤绑定户号，启用 Home Assistant 的 Recorder，等待首次同步完成。
+2. 在「设置 → 仪表盘 → 能源」添加用水来源，搜索「济南水务 户号 每日用水量」
+   或 `jinan_water:water_户号`，选择对应户号的统计项，费用选「不跟踪费用」。
+3. 同一水表只选一个来源。已选「本期截止表数」的用户请替换旧来源，避免重复计量。
 
-1. 在 Home Assistant 中打开 **HACS**。
-2. 进入 **集成** → 右上角菜单（⋮）→ **自定义仓库**。
-3. 添加仓库 `https://github.com/mingyue5826/JinanWaterHA`，类别选 **集成（Integration）**。
-4. 在 **济南水务** 卡片中点击 **下载**。
-5. 按提示 **重启** Home Assistant。
+这是外部长期统计，在能源面板里选择，不会新增同名的 sensor 实体。每户单独统计。
+使用济南当地时间，建议将 HA 时区设为 `Asia/Shanghai`。每天的总用量记在当天 23 时，
+这是统计时间，不能据此判断实际用水时段。当天尚未结束的记录不计入。
 
-> 仪表盘卡片**已内置在集成包里**（`jinan-water-card.js`），HACS 下载 release 包时会一并带上，
-> 重启后自动注册为 Lovelace 资源，**无需手工复制 js、也无需手工添加资源 URL**。
-
-### 方式二：手动安装
-
-1. 到 [Releases](https://github.com/mingyue5826/JinanWaterHA/releases) 下载 **`jinan_water-manual.zip`**
-   （⚠️ 别下 `jinan_water.zip`——那个是给 HACS 专用的平铺包，解压后会多套一层目录）。
-2. 解压得到 `jinan_water/` 目录，把它**整个**复制到：
-
-   `config/custom_components/jinan_water/`
-
-   ⚠️ 请确认里面的 `www/` 目录（内含 `jinan-water-card.js`）也一并复制，否则卡片无法自动注册。
-
-3. **重启** Home Assistant。
+集成每小时同步一次，首次回填接口近一个月和已有本地历史中的有效日记录。
+缺失日期不会均摊用量，后续补录会更新对应日期。已有非零记录沿用原来的零值保护规则。
+年累计只汇总本年已有日记录，可查看 `recorded_days` 和 `missing_days`。
+卡片的费用来自账单，缺少完整记录时请以水务账单为准。
 
 ## 添加设备
 
 1. 打开 **设置** → **设备与服务** → **添加集成**。
 2. 搜索 **济南水务**（或 **JinanWater**）并选择。
-3. 输入以下信息（信息获取方式见[]()）。
+3. 输入以下信息（见下方「信息获取方式」）。
    - openid
    - unionid
    - 微信实名姓名

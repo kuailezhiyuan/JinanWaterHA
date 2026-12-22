@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, CONF_SELECTED_GS, YIBIAO_DATA_KEY, ORDER_DETAIL_KEY
 from .helpers import build_device_info
+from .water_statistics import JINAN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -165,19 +166,7 @@ class JinanWaterBaseSensor(CoordinatorEntity, SensorEntity):
     async def async_added_to_hass(self):
         """实体添加到 HA 时，注册监听器并写入初始状态。"""
         await super().async_added_to_hass()
-        _LOGGER.info(
-            "实体添加: %s, state=%s, available=%s",
-            self.entity_id, self.state, self.available
-        )
         self.async_write_ha_state()
-
-    def _handle_coordinator_update(self):
-        """处理协调器更新。"""
-        _LOGGER.info(
-            "协调器更新: %s, last_update_success=%s, state=%s, available=%s",
-            self.entity_id, self.coordinator.last_update_success, self.state, self.available
-        )
-        super()._handle_coordinator_update()
 
 
 # ============================================================
@@ -283,12 +272,7 @@ class UsageSensor(JinanWaterBaseSensor):
 
 
 class YearlyUsageSensor(JinanWaterBaseSensor):
-    """年累计用水量传感器。
-
-    TODO: 年累计用水量的接口字段待确认（当前 nlsl 实际并非年累计水量），
-    数据来源暂不确定。待后端确认正确字段后，再从 gs_data 读取真实值；
-    当前先固定返回 0 作为占位。
-    """
+    """汇总本年已有的完整日，并注明缺失天数。"""
 
     _sensor_key = "yearly_usage"
     _attr_name = "年累计用水量"
@@ -297,10 +281,22 @@ class YearlyUsageSensor(JinanWaterBaseSensor):
 
     @property
     def native_value(self):
-        # TODO: 年累计用水量字段待确认（nlsl 目前并非年累计水量，返回 0 为占位）。
-        # 待接口确认正确字段后，取消注释下方取值逻辑：
-        # return self.gs_data.get("nlsl")
-        return 0
+        days = self._year_days()
+        return float(sum(days.values())) if days else None
+
+    def _year_days(self):
+        year = datetime.now(JINAN).year
+        return {day: amount for day, amount in self.gs_data.get("daily_usage", {}).items()
+                if day.year == year}
+
+    @property
+    def extra_state_attributes(self):
+        today = datetime.now(JINAN).date()
+        count = len(self._year_days())
+        return {
+            "recorded_days": count,
+            "missing_days": (today - today.replace(month=1, day=1)).days - count,
+        }
 
 
 class CurrentFeeSensor(JinanWaterBaseSensor):
@@ -541,8 +537,7 @@ class IntegrationStatusSensor(JinanWaterBaseSensor):
     """集成状态诊断实体：判断与本户号相关的所有接口是否全部调用通过。
 
     状态值：正常 / 异常。
-    - 异常时额外信息列出失败的接口（含户号）、错误原因、时间与请求详情
-      （method / url / headers / body）；
+    - 异常时列出失败接口、错误类型和时间。
     - 账户列表（account_list）为整集成级接口，其失败计入所有户号的状态。
     """
 
@@ -585,7 +580,7 @@ class IntegrationStatusSensor(JinanWaterBaseSensor):
             "last_success_time": getattr(coordinator, "last_full_success_time", None),
         }
         if rel:
-            # 异常：列出失败接口清单、逐条明细（含请求 method/url/headers/body）与本次失败时间
+            # 异常：列出失败接口清单、逐条明细与本次失败时间
             attrs["last_failure_time"] = max(
                 (f.get("time") for f in rel), default=None
             )

@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from .api import JinanWaterApi
 from .frontend import async_remove_card, async_setup_card
 from .history import DailyHistoryStore
+from .water_statistics import JINAN, async_import_usage, daily_usage
 from .const import (
     DOMAIN,
     CONF_PHONE_NUM,
@@ -168,12 +169,21 @@ class JinanWaterCoordinator(DataUpdateCoordinator):
 
             # 步骤 5: 获取每个户号的实时仪表日用水数据（用水详情 / 昨日用水量传感器使用）
             # 接口只返回近 1 个月，这里与本地持久化历史合并，得到累积的完整曲线
+            today = dt_util.now(JINAN).date()
             for gs in selected_gs:
                 records = await self.api.fetch_yibiao_data(gs)
                 try:
                     records = await self.history.async_merge(gs, records)
                 except Exception as error:  # 持久化失败不应影响本次同步
-                    _LOGGER.warning("户号 %s 日用水历史合并失败: %s", gs, error)
+                    _LOGGER.exception("户号 %s 日用水历史合并失败: %s", gs, error)
+                    merged_data[gs][YIBIAO_DATA_KEY] = records
+                    continue
+                days = daily_usage(records, today)
+                merged_data[gs]["daily_usage"] = days
+                try:
+                    await async_import_usage(self.hass, gs, days)
+                except Exception:
+                    _LOGGER.exception("户号 %s 导入每日用水统计失败", gs)
                 merged_data.setdefault(gs, {})[YIBIAO_DATA_KEY] = records
 
             # 步骤 6: 订单详情（账单全量记录，筛选并重命名字段）
